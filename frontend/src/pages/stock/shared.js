@@ -11,6 +11,20 @@ export const inventoryApi = {
   put: (path, body) => axios.put(`${API_ENDPOINT}/inventory${path}`, body ?? {}, auth()),
 };
 
+export function clearProducts() {
+  return axios.post(`${API_ENDPOINT}/inventory/products/clear`, {}, auth());
+}
+
+export function importProducts(file) {
+  const body = new FormData();
+  body.append('file', file);
+  return axios.post(`${API_ENDPOINT}/inventory/products/import`, body, {
+    ...auth(),
+    params: { replace: false },
+    timeout: 180000,
+  });
+}
+
 export function downloadReport(kind, params) {
   return axios.get(`${API_ENDPOINT}/inventory/reports/${kind}/export`, {
     ...auth(),

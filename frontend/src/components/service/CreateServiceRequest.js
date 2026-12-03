@@ -11,6 +11,10 @@ import { getApiErrorMessage } from '@/lib/apiErrors';
 import { CUSTOMER_TYPE_COPY, INSTALLATION_PRODUCT_CATEGORIES, SITE_VISIT_ACK_CATEGORY, serviceApi, serviceTypesForCustomer, uid, workflowsForServiceTypes } from '@/lib/serviceUtils';
 import { cn } from '@/lib/utils';
 import { FieldGrid, FormField, MultiPicker, ReadRow } from '@/components/service/ServiceFields';
+import {
+  RepairOfferStep, RepairProductFields, RepairStockStep, RepairSupplySummary, RepairVendorStep,
+  blankSupply, repairProductPath, repairSupplyErrors, supplyFromDoc, supplyPayload,
+} from '@/components/service/RepairSupply';
 
 const STEP_LABEL = {
   type: 'Customer type',
@@ -18,16 +22,26 @@ const STEP_LABEL = {
   call: 'Call details',
   visit: 'Site visit',
   classify: 'Service and product',
+  stock: 'Stock',
+  vendor: 'Vendor',
+  offer: 'Offer to vendor',
   review: 'Review',
 };
 
-function stepIdsFor() {
-  return ['type', 'customer', 'call', 'visit', 'classify', 'review'];
+function stepIdsFor(repairPath, inStock) {
+  const ids = ['type', 'customer', 'call', 'visit', 'classify'];
+  if (repairPath) {
+    ids.push('stock');
+    if (inStock === false) ids.push('vendor', 'offer');
+  }
+  ids.push('review');
+  return ids;
 }
 
 const blankClassify = {
   lead_id: '', product_id: '', amc_id: '', product_name: '', product_model: '', serial_number: '',
-  quantity: '1', planned_date: '', installation_requirements: '', problem_category: '',
+  quantity: '1', product_category: '', specification: '', planned_date: '', installation_requirements: '',
+  problem_category: '',
 };
 
 function toggleValue(list, value) {
@@ -52,9 +66,10 @@ function customerFromService(service) {
 
 function firstIncompleteStep({
   customerType, customer, details, siteVisitRequired, ack, hasAckFile,
-  serviceTypesSelected, productTypesSelected, classify, selectedWorkflows, leadRequired,
+  serviceTypesSelected, productTypesSelected, classify, selectedWorkflows, leadRequired, supply,
 }) {
-  const ids = stepIdsFor();
+  const repairPath = repairProductPath(selectedWorkflows, serviceTypesSelected);
+  const ids = stepIdsFor(repairPath, supply?.product_available);
   const errorsFor = (id) => {
     if (id === 'type' && !customerType) return true;
     if (id === 'customer' && !customer) return true;
@@ -68,11 +83,15 @@ function firstIncompleteStep({
     }
     if (id === 'classify') {
       if (serviceTypesSelected.length === 0) return true;
+      if (repairPath) return repairSupplyErrors('classify', classify, supply).length > 0;
       if (selectedWorkflows.has('installation') && productTypesSelected.length === 0) return true;
       if (selectedWorkflows.has('installation') && (!classify.product_name.trim() || !classify.product_model.trim() || !classify.planned_date)) return true;
       if (selectedWorkflows.has('repair') && !classify.problem_category) return true;
       if (leadRequired && !classify.lead_id) return true;
     }
+    if (id === 'stock') return repairSupplyErrors('stock', classify, supply).length > 0;
+    if (id === 'vendor') return repairSupplyErrors('vendor', classify, supply).length > 0;
+    if (id === 'offer') return repairSupplyErrors('offer', classify, supply).length > 0;
     return false;
   };
   const index = ids.findIndex(errorsFor);
@@ -138,6 +157,7 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
   const [serviceTypesSelected, setServiceTypesSelected] = useState([]);
   const [productTypesSelected, setProductTypesSelected] = useState([]);
   const [classify, setClassify] = useState(blankClassify);
+  const [supply, setSupply] = useState(blankSupply);
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [newProduct, setNewProduct] = useState({ category: '', name: '', model: '', serial_number: '' });
   const [profile, setProfile] = useState(null);
@@ -152,7 +172,7 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
     setStep(0); setCustomerType(''); setQuery(''); setResults([]); setCustomer(null);
     setNewCustomerOpen(false); setNewCustomer(blankCustomer); setDetails(blankDetails);
     setSiteVisitRequired(null); setAck(blankAck); setAckFile(null);
-    setServiceTypesSelected([]); setProductTypesSelected([]); setClassify(blankClassify);
+    setServiceTypesSelected([]); setProductTypesSelected([]); setClassify(blankClassify); setSupply(blankSupply());
     setNewProductOpen(false); setNewProduct({ category: '', name: '', model: '', serial_number: '' });
     setDraftService(null); setAckFileOnRecord(false); setProfile(null); setErrors([]);
     requestId.current = uid();
@@ -193,6 +213,7 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
         };
         const nextTypes = service.service_types?.length ? service.service_types : (service.service_type ? [service.service_type] : []);
         const nextProducts = service.product_types?.length ? service.product_types : (service.product_category ? [service.product_category] : []);
+        const nextSupply = supplyFromDoc(detail.data);
         const nextClassify = {
           ...blankClassify,
           lead_id: service.lead_id || '',
@@ -202,6 +223,8 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
           product_model: service.product_model || '',
           serial_number: service.serial_number || '',
           quantity: service.quantity || '1',
+          product_category: service.product_category || '',
+          specification: nextSupply.specification || '',
           planned_date: service.planned_date || '',
           installation_requirements: service.installation_requirements || '',
           problem_category: service.problem_category || '',
@@ -220,6 +243,7 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
         setServiceTypesSelected(nextTypes);
         setProductTypesSelected(nextProducts);
         setClassify(nextClassify);
+        setSupply(nextSupply);
         setDraftService(service);
         loadedDraft.current = service.id;
         setErrors([]);
@@ -236,6 +260,7 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
           classify: nextClassify,
           selectedWorkflows: workflows,
           leadRequired: service.customer_type === 'Existing' && meta?.config?.require_lead_for_existing !== false,
+          supply: nextSupply,
         }));
       } catch (err) {
         if (!cancelled) {
@@ -312,12 +337,14 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
   };
 
   const setDetail = (key) => (value) => setDetails((prev) => ({ ...prev, [key]: value }));
-  const stepIds = stepIdsFor();
-  const safeStep = Math.min(step, stepIds.length - 1);
-  const current = stepIds[safeStep];
   const typeOptions = serviceTypesForCustomer(customerType, meta);
   const selectedWorkflows = workflowsForServiceTypes(serviceTypesSelected, meta);
+  const repairPath = repairProductPath(selectedWorkflows, serviceTypesSelected);
+  const stepIds = stepIdsFor(repairPath, supply.product_available);
+  const safeStep = Math.min(step, stepIds.length - 1);
+  const current = stepIds[safeStep];
   const leadRequired = customerType === 'Existing' && meta?.config?.require_lead_for_existing !== false;
+  const patchSupply = (patch) => setSupply((prev) => ({ ...prev, ...patch }));
 
   useEffect(() => {
     if (current !== 'classify' || !customer) return undefined;
@@ -351,17 +378,24 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
     }
     if (id === 'classify') {
       if (serviceTypesSelected.length === 0) out.push('Select at least one service type');
-      if (selectedWorkflows.has('installation') && productTypesSelected.length === 0) out.push('Select at least one product type');
-      if (selectedWorkflows.has('installation')) {
-        if (!classify.product_name.trim()) out.push('Product name is required');
-        if (!classify.product_model.trim()) out.push('Product model is required');
-        if (!(Number(classify.quantity) > 0)) out.push('Quantity must be greater than zero');
-        if (!classify.planned_date) out.push('Planned date is required');
+      if (repairPath) {
+        out.push(...repairSupplyErrors('classify', classify, supply));
+      } else {
+        if (selectedWorkflows.has('installation') && productTypesSelected.length === 0) out.push('Select at least one product type');
+        if (selectedWorkflows.has('installation')) {
+          if (!classify.product_name.trim()) out.push('Product name is required');
+          if (!classify.product_model.trim()) out.push('Product model is required');
+          if (!(Number(classify.quantity) > 0)) out.push('Quantity must be greater than zero');
+          if (!classify.planned_date) out.push('Planned date is required');
+        }
+        if (selectedWorkflows.has('repair') && !classify.problem_category) out.push('Problem category is required');
+        if (customerType === 'Existing' && leadRequired && !classify.lead_id) out.push('Select the existing lead this service belongs to');
+        if (customerType === 'Existing' && !classify.product_id) out.push('Select the affected product, or register it');
+        if (selectedWorkflows.has('amc') && meta?.config?.amc_required !== false && !classify.amc_id) out.push('Select an active AMC contract');
       }
-      if (selectedWorkflows.has('repair') && !classify.problem_category) out.push('Problem category is required');
-      if (customerType === 'Existing' && leadRequired && !classify.lead_id) out.push('Select the existing lead this service belongs to');
-      if (customerType === 'Existing' && !classify.product_id) out.push('Select the affected product, or register it');
-      if (selectedWorkflows.has('amc') && meta?.config?.amc_required !== false && !classify.amc_id) out.push('Select an active AMC contract');
+    }
+    if (repairPath && (id === 'stock' || id === 'vendor' || id === 'offer')) {
+      out.push(...repairSupplyErrors(id, classify, supply));
     }
     return out;
   };
@@ -457,11 +491,13 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
         save_as_draft: asDraft,
         service_types: serviceTypes,
         service_type: serviceTypes[0],
-        product_types: productTypes,
-        product_category: productTypes[0],
-        lead_id: classify.lead_id || null,
-        product_id: classify.product_id || null,
-        amc_id: selectedWorkflows.has('amc') ? classify.amc_id || null : null,
+        product_types: repairPath ? [] : productTypes,
+        product_category: repairPath ? (classify.product_category || '') : productTypes[0],
+        lead_id: repairPath ? null : (classify.lead_id || null),
+        product_id: repairPath ? null : (classify.product_id || null),
+        amc_id: repairPath ? null : (selectedWorkflows.has('amc') ? classify.amc_id || null : null),
+        problem_category: repairPath ? '' : classify.problem_category,
+        supply: repairPath ? supplyPayload(supply, classify.specification) : undefined,
       };
       let detail = await serviceApi.post('/service-requests', payload);
       const savedId = detail?.service?.id;
@@ -748,7 +784,9 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
         {current === 'classify' && (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Select every service type that applies. Product type is required only for Installation & Commissioning. For an existing customer, also choose the lead and the registered product.
+              {repairPath
+                ? 'Repair and troubleshooting starts with the product. Stock, the vendor and the offer to that vendor are the next steps — the same path as a lead.'
+                : 'Select every service type that applies. Product type is required only for Installation & Commissioning. For an existing customer, also choose the lead and the registered product.'}
             </p>
             <FieldGrid>
               <MultiPicker
@@ -768,7 +806,13 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
                 />
               )}
             </FieldGrid>
-            {customerType === 'Existing' && (
+            {repairPath && (
+              <RepairProductFields
+                classify={classify}
+                onChange={(patch) => setClassify((prev) => ({ ...prev, ...patch }))}
+              />
+            )}
+            {!repairPath && customerType === 'Existing' && (
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold">Lead{leadRequired && <span className="text-rose-600"> *</span>}</h4>
                 {!profile ? <p className="text-sm text-muted-foreground">Loading leads and products…</p> : profile.leads.length === 0 ? (
@@ -825,7 +869,7 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
                 <FormField field={{ key: 'installation_requirements', label: 'Special requirements', type: 'textarea', wide: true }} value={classify.installation_requirements} onChange={(value) => setClassify((prev) => ({ ...prev, installation_requirements: value }))} />
               </FieldGrid>
             )}
-            {selectedWorkflows.has('repair') && (
+            {!repairPath && selectedWorkflows.has('repair') && (
               <FieldGrid>
                 <FormField
                   field={{ key: 'problem_category', label: 'Problem category', type: 'select', required: true }}
@@ -835,7 +879,7 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
                 />
               </FieldGrid>
             )}
-            {selectedWorkflows.has('amc') && (
+            {!repairPath && selectedWorkflows.has('amc') && (
               <div className="space-y-1.5">
                 <h4 className="text-sm font-semibold">AMC contract</h4>
                 {(profile?.amcs || []).filter((item) => item.effective_status === 'Active').map((contract) => (
@@ -850,6 +894,18 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
               </div>
             )}
           </div>
+        )}
+
+        {current === 'stock' && (
+          <RepairStockStep supply={supply} quantity={classify.quantity} onChange={patchSupply} />
+        )}
+
+        {current === 'vendor' && (
+          <RepairVendorStep supply={supply} onChange={patchSupply} />
+        )}
+
+        {current === 'offer' && (
+          <RepairOfferStep supply={supply} onChange={patchSupply} />
         )}
 
         {current === 'review' && (
@@ -868,7 +924,15 @@ export function CreateServiceRequest({ open, onClose, meta, onCreated, draftId =
               {siteVisitRequired && <div className="md:col-span-2"><ReadRow label="Acknowledgement notes">{ack.notes}</ReadRow></div>}
               {siteVisitRequired && <ReadRow label="Acknowledgement file">{ackFile?.name}</ReadRow>}
               <div className="md:col-span-2"><ReadRow label="Service types">{serviceTypesSelected.join(', ')}</ReadRow></div>
-              {selectedWorkflows.has('installation') && <div className="md:col-span-2"><ReadRow label="Product types">{productTypesSelected.join(', ')}</ReadRow></div>}
+              {repairPath && (
+                <div className="md:col-span-2">
+                  <RepairSupplySummary
+                    product={classify}
+                    supply={{ ...supply, specification: classify.specification }}
+                  />
+                </div>
+              )}
+              {!repairPath && selectedWorkflows.has('installation') && <div className="md:col-span-2"><ReadRow label="Product types">{productTypesSelected.join(', ')}</ReadRow></div>}
             </div>
             <p className="text-xs text-muted-foreground">
               The first selected service type is saved on the request. The technician can be assigned once this request is created.

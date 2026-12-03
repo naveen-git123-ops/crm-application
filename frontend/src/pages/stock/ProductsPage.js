@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useAuth } from '@/contexts/AuthContext';
+import { isAdminUser } from '@/lib/permissions';
 import {
-  EmptyState, Field, Pager, Spinner, StatusPill, UNITS, apiError, formatMoney, formatQty, inputClass, inventoryApi,
+  EmptyState, Field, Pager, Spinner, StatusPill, UNITS, apiError, clearProducts, formatMoney, formatQty, importProducts, inputClass, inventoryApi,
 } from './shared';
 
 const emptyForm = () => ({
@@ -15,6 +17,8 @@ const emptyForm = () => ({
 });
 
 export default function ProductsPage() {
+  const { user } = useAuth();
+  const isAdmin = isAdminUser(user);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [groups, setGroups] = useState([]);
@@ -28,7 +32,10 @@ export default function ProductsPage() {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState(emptyForm());
+  const fileRef = useRef(null);
 
   const load = async () => {
     setLoading(true);
@@ -93,10 +100,56 @@ export default function ProductsPage() {
     }
   };
 
+  const onImport = async (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const confirmed = window.confirm('Add every product from this Excel file? Existing products stay until an administrator deletes them.');
+    if (!confirmed) return;
+    setImporting(true);
+    try {
+      const { data } = await importProducts(file);
+      const value = formatMoney(data.value_total);
+      toast.success(`Imported ${data.imported} products (${value})`);
+      setPage(1);
+      load();
+    } catch (err) {
+      toast.error(apiError(err, 'Failed to import the Excel file'));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const onDeleteAll = async () => {
+    const confirmed = window.confirm('Delete all stock? Every product, quantity, purchase order, transfer, and ledger entry will be removed. Warehouses and suppliers stay.');
+    if (!confirmed) return;
+    setDeleting(true);
+    try {
+      const { data } = await clearProducts();
+      toast.success(`Deleted ${data.removed_products} products. You can import the Excel file now.`);
+      setPage(1);
+      setGroup('');
+      load();
+    } catch (err) {
+      toast.error(apiError(err, 'Failed to delete stock'));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button onClick={() => setOpen(true)}>Add product</Button>
+      <div className="flex justify-end gap-2">
+        <input ref={fileRef} type="file" accept=".xlsx,.xlsm" className="hidden" aria-label="Stock Excel file" onChange={onImport} />
+        {isAdmin && (
+          <Button type="button" variant="destructive" disabled={deleting || importing} onClick={onDeleteAll}>
+            {deleting ? 'Deleting…' : 'Delete all stock'}
+          </Button>
+        )}
+        <Button type="button" variant="outline" disabled={importing || deleting} onClick={() => fileRef.current && fileRef.current.click()}>
+          {importing ? 'Importing…' : 'Import Excel'}
+        </Button>
+        <Button onClick={() => setOpen(true)} disabled={deleting || importing}>Add product</Button>
       </div>
       <Card className="p-4 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">

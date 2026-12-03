@@ -15,6 +15,10 @@ import {
   BlockerList, FieldGrid, FormField, MultiPicker, PriorityBadge, ReadRow, SectionCard, StatusBadge,
 } from '@/components/service/ServiceFields';
 import { AttachmentPanel } from '@/components/service/AttachmentPanel';
+import {
+  RepairOfferStep, RepairProductFields, RepairStockStep, RepairSupplySummary, RepairVendorStep,
+  blankSupply, repairProductPath, repairSupplyErrors, supplyFromDoc, supplyPayload,
+} from '@/components/service/RepairSupply';
 import { SectionForm, TroubleshootingForm } from '@/components/service/SectionForm';
 
 function errorText(err, fallback) {
@@ -394,6 +398,7 @@ function RepairJobCard({ ctx }) {
   const { detail } = ctx;
   const s = detail.service;
   if (s.workflow !== 'repair') return null;
+  const supply = supplyFromDoc(detail.data);
   const entries = detail.data?.troubleshooting || [];
   const work = detail.data?.work || {};
   const test = detail.data?.final_test || {};
@@ -414,6 +419,14 @@ function RepairJobCard({ ctx }) {
           </li>
         ))}
       </ol>
+      {supply.product_available != null && (
+        <div className="mb-4 rounded-lg border border-border p-3">
+          <RepairSupplySummary
+            product={{ ...s, specification: supply.specification }}
+            supply={supply}
+          />
+        </div>
+      )}
       <p className="text-sm text-muted-foreground">
         Use the Inspection and Work Log tabs for diagnosis and repair. Add comments below and attachments on the Files tab.
       </p>
@@ -639,13 +652,19 @@ function FieldDetailsCard({ ctx }) {
   const [error, setError] = useState([]);
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [newProduct, setNewProduct] = useState({ category: '', name: '', model: '', serial_number: '' });
+  const [supply, setSupply] = useState(blankSupply);
 
   const serviceTypes = serviceTypesForCustomer(s.customer_type, meta);
   const selectedWorkflows = workflowsForServiceTypes(form.service_types, meta);
+  const repairPath = repairProductPath(selectedWorkflows, form.service_types);
+  const savedRepairPath = repairProductPath(workflowsForServiceTypes(s.service_types, meta), s.service_types);
   const leadRequired = s.customer_type === 'Existing' && config.require_lead_for_existing !== false;
+  const supplyKey = JSON.stringify(detail.data?.supply || null);
 
   useEffect(() => {
+    const nextSupply = supplyFromDoc(detail.data);
     setEditing(!s.service_type);
+    setSupply(nextSupply);
     setForm({
       service_types: s.service_types?.length ? s.service_types : (s.service_type ? [s.service_type] : []),
       product_types: s.product_types?.length ? s.product_types : (s.product_category ? [s.product_category] : []),
@@ -656,12 +675,16 @@ function FieldDetailsCard({ ctx }) {
       product_model: s.product_model || '',
       serial_number: s.serial_number || '',
       quantity: s.quantity || '1',
+      product_category: s.product_category || '',
+      specification: nextSupply.specification || '',
       planned_date: s.planned_date || '',
       installation_requirements: s.installation_requirements || '',
       problem_category: s.problem_category || '',
       problem_description: s.problem_description || '',
     });
-  }, [s]);
+    // supplyKey is the stable copy of detail.data.supply. Depending on the whole document resets this form while it is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s, supplyKey]);
 
   useEffect(() => {
     if (!editing || visitBlocks) return undefined;
@@ -701,25 +724,31 @@ function FieldDetailsCard({ ctx }) {
   };
 
   const save = async () => {
+    const problems = repairPath ? repairSupplyErrors('all', form, supply) : [];
+    if (problems.length) {
+      setError(problems);
+      return;
+    }
     setBusy(true);
     setError([]);
     try {
       const payload = {
         service_types: form.service_types,
         service_type: (form.service_types || [])[0],
-        product_types: form.product_types,
-        product_category: (form.product_types || [])[0],
-        lead_id: form.lead_id || null,
-        product_id: form.product_id || null,
-        amc_id: selectedWorkflows.has('amc') ? form.amc_id || null : null,
+        product_types: repairPath ? [] : form.product_types,
+        product_category: repairPath ? (form.product_category || '') : (form.product_types || [])[0],
+        lead_id: repairPath ? null : (form.lead_id || null),
+        product_id: repairPath ? null : (form.product_id || null),
+        amc_id: repairPath ? null : (selectedWorkflows.has('amc') ? form.amc_id || null : null),
         product_name: form.product_name,
         product_model: form.product_model,
         serial_number: form.serial_number,
         quantity: form.quantity,
         planned_date: form.planned_date,
         installation_requirements: form.installation_requirements,
-        problem_category: form.problem_category,
+        problem_category: repairPath ? '' : form.problem_category,
         problem_description: form.problem_description,
+        supply: repairPath ? supplyPayload(supply, form.specification) : undefined,
       };
       await run(() => serviceApi.post(`/service-requests/${s.id}/field-details`, payload).catch((err) => {
         if (err?.response?.status === 404) {
@@ -762,6 +791,14 @@ function FieldDetailsCard({ ctx }) {
             </>
           )}
           {s.problem_category && <ReadRow label="Problem category">{s.problem_category}</ReadRow>}
+          {savedRepairPath && (
+            <div className="md:col-span-3">
+              <RepairSupplySummary
+                product={{ ...s, specification: supply.specification }}
+                supply={supply}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -801,7 +838,20 @@ function FieldDetailsCard({ ctx }) {
             )}
           </FieldGrid>
 
-          {s.customer_type === 'Existing' && (
+          {repairPath && (
+            <div className="space-y-4">
+              <RepairProductFields classify={form} onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))} />
+              <RepairStockStep supply={supply} quantity={form.quantity} onChange={(patch) => setSupply((prev) => ({ ...prev, ...patch }))} />
+              {supply.product_available === false && (
+                <>
+                  <RepairVendorStep supply={supply} onChange={(patch) => setSupply((prev) => ({ ...prev, ...patch }))} />
+                  <RepairOfferStep supply={supply} onChange={(patch) => setSupply((prev) => ({ ...prev, ...patch }))} />
+                </>
+              )}
+            </div>
+          )}
+
+          {!repairPath && s.customer_type === 'Existing' && (
             <div className="space-y-3">
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-foreground">Lead{leadRequired && <span className="text-rose-600"> *</span>}</h4>
@@ -883,7 +933,7 @@ function FieldDetailsCard({ ctx }) {
             </FieldGrid>
           )}
 
-          {selectedWorkflows.has('repair') && (
+          {!repairPath && selectedWorkflows.has('repair') && (
             <FieldGrid>
               <FormField
                 field={{ key: 'problem_category', label: 'Problem category', type: 'select', required: true }}
@@ -895,7 +945,7 @@ function FieldDetailsCard({ ctx }) {
             </FieldGrid>
           )}
 
-          {selectedWorkflows.has('amc') && (
+          {!repairPath && selectedWorkflows.has('amc') && (
             <div className="space-y-2">
               <h4 className="text-sm font-semibold text-foreground">AMC contract</h4>
               {usableAmcs.length === 0 ? (

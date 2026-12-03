@@ -783,6 +783,72 @@ def _intake_doc(data: Dict[str, Any]) -> Dict[str, Any]:
     return doc
 
 
+def supply_document(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Stock / vendor / offer captured when a repair follows the lead path."""
+    raw = data.get('supply')
+    if not isinstance(raw, dict):
+        return None
+    available = raw.get('product_available')
+    if isinstance(available, str):
+        lowered = available.strip().lower()
+        if lowered in ('true', 'yes', '1'):
+            available = True
+        elif lowered in ('false', 'no', '0'):
+            available = False
+        else:
+            available = None
+    elif available not in (True, False):
+        available = None
+    offer_in = raw.get('offer') if isinstance(raw.get('offer'), dict) else {}
+
+    def pick(key: str) -> str:
+        value = offer_in.get(key)
+        if value in (None, ''):
+            value = raw.get(key)
+        return _s(value)
+
+    quote = offer_in.get('quote_amount')
+    if quote in (None, ''):
+        quote = raw.get('quote_amount', '')
+    try:
+        available_qty = None if raw.get('available_qty') in (None, '') else float(raw.get('available_qty'))
+    except (TypeError, ValueError):
+        available_qty = None
+    in_stock = available is True
+    return {
+        'product_available': available,
+        'stock_item_id': _s(raw.get('stock_item_id')) if in_stock else '',
+        'stock_item_name': _s(raw.get('stock_item_name')) if in_stock else '',
+        'available_qty': available_qty if in_stock else None,
+        'specification': _s(raw.get('specification') or data.get('specification')),
+        'vendor_id': '' if in_stock else _s(raw.get('vendor_id')),
+        'vendor_name': '' if in_stock else _s(raw.get('vendor_name')),
+        'offer': {} if in_stock else {
+            'inquiry_date': pick('inquiry_date'),
+            'vendor_email': pick('vendor_email'),
+            'remarks': pick('remarks'),
+            'quote_amount': '' if quote in (None, '') else quote,
+            'currency': pick('currency') or 'INR',
+            'delivery_date': pick('delivery_date'),
+            'warranty': pick('warranty'),
+            'technical_notes': pick('technical_notes'),
+        },
+    }
+
+
+def _apply_supply(doc: Dict[str, Any], data: Dict[str, Any], workflows: List[str]) -> None:
+    types = rules.selected_service_types(data)
+    repair_offer = (
+        rules.WF_REPAIR in workflows
+        and any(item in (rules.ST_REPAIR_TROUBLE, 'Repair and Trouble shooting') for item in types)
+    )
+    if not repair_offer:
+        return
+    supply = supply_document(data)
+    if supply is not None:
+        doc['supply'] = supply
+
+
 def _seed_data(workflow: Optional[str], product_category: Optional[str], cfg: Dict[str, Any]) -> Dict[str, Any]:
     def rows(key):
         return _checklist_rows(rules.checklist_items(cfg, key, product_category))
@@ -906,6 +972,7 @@ def update_draft(db: Session, svc, data: Dict[str, Any], actor: Actor, *, custom
             'service_types': service_types or ([stype] if stype else []),
             'product_types': product_types,
         }
+    _apply_supply(doc, data, workflows)
     svc.data_json = _dumps(doc)
     if draft:
         add_history(db, svc.id, 'updated', actor, detail='Draft updated from the create form')
@@ -998,6 +1065,7 @@ def create_service(db: Session, payload: Dict[str, Any], actor: Actor, *, custom
             'service_types': service_types or ([stype] if stype else []),
             'product_types': product_types,
         }
+    _apply_supply(seed, data, workflows)
     for attempt in range(5):
         svc = ServiceRequestModel(
             service_code=next_service_code(db), client_request_id=client_id,
@@ -1449,10 +1517,12 @@ def record_field_details(db: Session, svc, payload: Dict[str, Any], actor: Actor
         if isinstance(intake, dict):
             seeded['intake'] = intake
         seeded['classification'] = classification
+        _apply_supply(seeded, data, workflows)
         svc.data_json = _dumps(seeded)
     else:
         kept = _loads(svc.data_json, {})
         kept['classification'] = classification
+        _apply_supply(kept, data, workflows)
         svc.data_json = _dumps(kept)
     add_history(db, svc.id, 'field_details', actor,
                 detail=f'{", ".join(classification["service_types"])} - {", ".join(classification["product_types"]) or svc.product_name or "product not named"}')

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func, inspect, or_, text
@@ -2259,6 +2259,38 @@ def mount_inventory_routes(api_router: APIRouter):
             item = create_product(db, body.model_dump(), current_user)
             db.flush()
             return product_dict(item)
+        return _write(db, run)
+
+    @api_router.post('/inventory/products/clear')
+    def clear_products(current_user: UserModel = Depends(require_stock_management), db: Session = Depends(get_db)):
+        if not is_admin_user(current_user):
+            raise HTTPException(status_code=403, detail='Only an administrator can delete all stock')
+
+        def run():
+            from stock_import import clear_stock_records
+            removed = clear_stock_records(db)
+            return {'removed_products': removed}
+        return _write(db, run)
+
+    @api_router.post('/inventory/products/import')
+    async def import_products(
+        file: UploadFile = File(...),
+        replace: bool = Query(False),
+        current_user: UserModel = Depends(require_stock_management),
+        db: Session = Depends(get_db),
+    ):
+        if replace and not is_admin_user(current_user):
+            raise HTTPException(status_code=403, detail='Only an administrator can replace stock from Excel')
+        filename = file.filename or ''
+        if filename and not filename.lower().endswith(('.xlsx', '.xlsm')):
+            raise HTTPException(status_code=400, detail='Upload an .xlsx stock summary')
+        content = await file.read()
+        if len(content) > 20 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail='The Excel file must be 20 MB or smaller')
+
+        def run():
+            from stock_import import import_stock_workbook
+            return import_stock_workbook(db, content, current_user, replace=replace, filename=filename)
         return _write(db, run)
 
     @api_router.get('/inventory/products/{item_id}')

@@ -403,6 +403,60 @@ def test_installation_vendor_path_waits_for_the_product(db):
     assert svc.status == 'In Progress'
 
 
+def test_repair_follows_stock_then_vendor_offer(db):
+    in_stock = call_payload(
+        site_visit_required=False,
+        service_types=[rules.ST_REPAIR_TROUBLE],
+        product_name='Pressure transmitter',
+        product_model='PT-100',
+        quantity=1,
+        supply={
+            'product_available': True,
+            'stock_item_id': 'stk-1',
+            'stock_item_name': 'PT-100',
+            'available_qty': 4,
+            'specification': '4-20mA',
+        },
+    )
+    svc, _ = sm.create_service(db, in_stock, COORD_USER, customer=CUSTOMER)
+    assert svc.service_type == rules.ST_REPAIR_TROUBLE
+    assert svc.product_name == 'Pressure transmitter'
+    assert svc.problem_category is None
+    stored = sm._loads(svc.data_json, {})['supply']
+    assert stored['product_available'] is True
+    assert stored['stock_item_name'] == 'PT-100'
+    assert stored['specification'] == '4-20mA'
+    assert stored['vendor_id'] == ''
+
+    missing = rules.validate_create(call_payload(
+        site_visit_required=False,
+        service_types=[rules.ST_REPAIR_TROUBLE],
+        product_name='Pressure transmitter',
+        quantity=1,
+        supply={'product_available': False},
+    ))
+    assert any('vendor' in item.lower() for item in missing)
+    assert any('offer' in item.lower() for item in missing)
+
+    bought, _ = sm.create_service(db, call_payload(
+        site_visit_required=False,
+        service_types=[rules.ST_REPAIR_TROUBLE],
+        product_name='Booster pump',
+        quantity=2,
+        supply={
+            'product_available': False,
+            'vendor_id': 'ven-1',
+            'vendor_name': 'Acme Spares',
+            'offer': {'quote_amount': 15000, 'currency': 'INR', 'delivery_date': '2026-12-01', 'remarks': 'Urgent'},
+        },
+    ), COORD_USER, customer=CUSTOMER)
+    assert bought.problem_category is None and bought.product_id is None
+    offer = sm._loads(bought.data_json, {})['supply']
+    assert offer['vendor_name'] == 'Acme Spares'
+    assert float(offer['offer']['quote_amount']) == 15000
+    assert offer['offer']['remarks'] == 'Urgent'
+
+
 def test_new_customer_repair_does_not_need_product_type(db):
     svc, _ = sm.create_service(db, call_payload(
         site_visit_required=False,

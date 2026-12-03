@@ -430,6 +430,49 @@ def validate_call_intake(payload: Dict[str, Any]) -> List[str]:
     return errors
 
 
+def _repair_supply_errors(payload: Dict[str, Any]) -> List[str]:
+    """Repair requests that follow the lead path: product, stock, then vendor offer."""
+    errors: List[str] = []
+    if _blank(payload.get('product_name')):
+        errors.append('Product name is required')
+    try:
+        if float(payload.get('quantity') or 0) <= 0:
+            errors.append('Quantity must be greater than zero')
+    except (TypeError, ValueError):
+        errors.append('Quantity must be a number')
+    supply = payload.get('supply') if isinstance(payload.get('supply'), dict) else {}
+    available = supply.get('product_available')
+    if isinstance(available, str):
+        lowered = available.strip().lower()
+        available = True if lowered in ('true', 'yes', '1') else False if lowered in ('false', 'no', '0') else None
+    if available not in (True, False):
+        errors.append('Say whether the product is in stock')
+        return errors
+    if available is True:
+        if _blank(supply.get('stock_item_id')):
+            errors.append('Select the product from stock')
+        else:
+            try:
+                on_hand = float(supply.get('available_qty'))
+                needed = float(payload.get('quantity') or 0)
+            except (TypeError, ValueError):
+                on_hand = None
+                needed = 0
+            if on_hand is not None and needed > on_hand:
+                errors.append('Not enough stock — source the product from a vendor')
+        return errors
+    if _blank(supply.get('vendor_id')):
+        errors.append('Select a vendor')
+    offer = supply.get('offer') if isinstance(supply.get('offer'), dict) else {}
+    amount = offer.get('quote_amount', supply.get('quote_amount'))
+    try:
+        if float(amount) <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        errors.append('Enter the vendor offer amount')
+    return errors
+
+
 def validate_create(payload: Dict[str, Any], config: Optional[Dict[str, Any]] = None, *, draft: bool = False) -> List[str]:
     """Server-side validation for a new (or newly submitted) service request."""
     cfg = merge_config(config)
@@ -500,7 +543,12 @@ def validate_create(payload: Dict[str, Any], config: Optional[Dict[str, Any]] = 
     if start and end and end < start:
         errors.append('Expected completion cannot be before the planned / visit date')
 
-    if ctype == CUSTOMER_EXISTING:
+    repair_supply = (
+        workflows == [WF_REPAIR]
+        and isinstance(payload.get('supply'), dict)
+        and any(item in (ST_REPAIR_TROUBLE, 'Repair and Trouble shooting') for item in service_types)
+    )
+    if ctype == CUSTOMER_EXISTING and not repair_supply:
         if cfg.get('require_lead_for_existing') and _blank(payload.get('lead_id')):
             errors.append('Select the existing lead this service belongs to')
         if _blank(payload.get('product_id')) and not product_types:
@@ -522,10 +570,12 @@ def validate_create(payload: Dict[str, Any], config: Optional[Dict[str, Any]] = 
         if _blank(payload.get('planned_date')):
             errors.append('Installation / planned date is required')
     if WF_REPAIR in workflows:
-        if _blank(payload.get('problem_category')):
+        if not repair_supply and _blank(payload.get('problem_category')):
             errors.append('Problem category is required')
         if len(str(payload.get('problem_description') or '').strip()) < 5:
             errors.append('Describe the problem (at least 5 characters)')
+        if repair_supply:
+            errors.extend(_repair_supply_errors(payload))
     if WF_AMC in workflows:
         if cfg.get('amc_required') and _blank(payload.get('amc_id')):
             errors.append('Select an active AMC contract for this visit')

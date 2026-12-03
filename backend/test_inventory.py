@@ -1,7 +1,10 @@
 """Inventory ledger tests. They use SQLite and do not touch the CRM database."""
+import io
 import uuid
 
 import pytest
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font
 from sqlalchemy import Column, DateTime, Float, Numeric, String, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -330,6 +333,102 @@ def test_opening_backfill_runs_once(db):
     db.expire_all()
     assert db.query(inventory.TransactionModel).filter_by(movement_type='opening_balance').count() == openings
     assert q(db.query(inventory.BalanceModel).filter_by(stock_item_id=item.id).one().on_hand) == q(8)
+
+
+def _summary_workbook():
+    book = Workbook()
+    sheet = book.active
+    sheet.title = 'Stock Summary'
+    sheet['A1'] = 'RESOLINE TECHBIS'
+    sheet['B3'] = 'Quantity'
+    sheet['C3'] = 'Rate'
+    sheet['D3'] = 'Value'
+    sheet['A4'] = 'Pumps'
+    sheet['A4'].font = Font(bold=True)
+    sheet['B4'] = 5
+    sheet['D4'] = 500
+    sheet['A5'] = 'Pump A'
+    sheet['A5'].alignment = Alignment(indent=2)
+    sheet['B5'] = 2
+    sheet['C5'] = 100
+    sheet['D5'] = 200
+    sheet['A6'] = 'Pump B'
+    sheet['A6'].alignment = Alignment(indent=2)
+    sheet['B6'] = 3
+    sheet['C6'] = 100
+    sheet['D6'] = 300
+    sheet['A7'] = 'Spares'
+    sheet['A7'].font = Font(bold=True)
+    sheet['A8'] = 'Gasket'
+    sheet['A8'].alignment = Alignment(indent=2)
+    sheet['A9'] = 'Drive pack'
+    sheet['B9'] = 4
+    sheet['C9'] = 50
+    sheet['D9'] = 200
+    sheet['A10'] = 'Cable'
+    sheet['A10'].alignment = Alignment(indent=2)
+    sheet['A11'] = 'Returned meter'
+    sheet['B11'] = -2
+    sheet['C11'] = 15
+    sheet['D11'] = -30
+    sheet['A12'] = 'Panel_x000D_\nboard'
+    sheet['B12'] = 1
+    sheet['C12'] = 10
+    sheet['D12'] = 10
+    sheet['A13'] = 'Grand Total'
+    sheet['D13'] = 680
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def test_stock_summary_keeps_items_and_skips_group_totals():
+    from stock_import import parse_stock_summary
+    parsed = parse_stock_summary(_summary_workbook())
+    names = [row['name'] for row in parsed['items']]
+    assert names == ['Pump A', 'Pump B', 'Gasket', 'Drive pack', 'Returned meter', 'Panel board']
+    assert parsed['items'][0]['stock_group'] == 'Pumps'
+    assert parsed['items'][2]['stock_group'] == 'Spares'
+    assert parsed['items'][2]['quantity'] == 0
+    assert parsed['grand_total'] == 680
+    assert sum(row['value'] for row in parsed['items']) == 680
+
+
+def test_excel_import_replaces_products_and_keeps_suppliers(db):
+    from stock_import import import_stock_workbook
+    item, warehouse, _order, _line = _po(db)
+    supplier_count = db.query(inventory.SupplierModel).count()
+    result = import_stock_workbook(db, _summary_workbook(), Actor(), replace=True, filename='StkSum.xlsx')
+    db.flush()
+    assert result['removed_products'] == 1
+    assert result['imported'] == 6
+    assert result['warehouse'] == warehouse.name
+    assert db.query(StockItem).filter(StockItem.name == item.name).count() == 0
+    assert db.query(inventory.PurchaseOrderModel).count() == 0
+    assert db.query(inventory.SupplierModel).count() == supplier_count
+    assert db.query(inventory.WarehouseModel).filter_by(id=warehouse.id).count() == 1
+    returned = db.query(StockItem).filter(StockItem.name == 'Returned meter').one()
+    assert q(returned.quantity) == q(-2)
+    assert _on_hand(db, returned.id, warehouse.id) == q(-2)
+    gasket = db.query(StockItem).filter(StockItem.name == 'Gasket').one()
+    assert q(gasket.quantity) == q(0)
+    assert gasket.stock_group == 'Spares'
+    lines = db.query(inventory.TransactionLineModel).count()
+    assert lines == 5
+
+
+def test_clear_stock_then_import_loads_the_workbook(db):
+    from stock_import import clear_stock_records, import_stock_workbook
+    _po(db)
+    assert db.query(StockItem).count() == 1
+    removed = clear_stock_records(db)
+    assert removed == 1
+    assert db.query(StockItem).count() == 0
+    assert db.query(inventory.SupplierModel).count() == 1
+    result = import_stock_workbook(db, _summary_workbook(), Actor(), replace=False, filename='StkSum.xlsx')
+    assert result['removed_products'] == 0
+    assert result['imported'] == 6
+    assert db.query(StockItem).count() == 6
 
 
 def test_open_alerts_are_not_duplicated(db):
