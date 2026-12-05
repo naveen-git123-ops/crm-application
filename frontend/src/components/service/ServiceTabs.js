@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Circle, Pencil, Plus, UserCheck } from 'lucide-react';
+import {
+  Building2, CalendarDays, CheckCircle2, Circle, FileText, History, Mail, MapPin, MessageSquareText, Paperclip, Pencil, Phone, Plus,
+  Send, User, UserCheck, Wrench,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -19,6 +22,8 @@ import {
   RepairOfferStep, RepairProductFields, RepairStockStep, RepairSupplySummary, RepairVendorStep,
   blankSupply, repairProductPath, repairSupplyErrors, supplyFromDoc, supplyPayload,
 } from '@/components/service/RepairSupply';
+import { RepairProgress, SideCard } from '@/components/service/RepairFlow';
+import { IntakeFlow } from '@/components/service/IntakeFlow';
 import { SectionForm, TroubleshootingForm } from '@/components/service/SectionForm';
 
 function errorText(err, fallback) {
@@ -434,37 +439,6 @@ function RepairJobCard({ ctx }) {
   );
 }
 
-function IntakeProgress({ service, intake }) {
-  const required = intake?.site_visit_required;
-  const visitDone = required === false || (required === true && Boolean(intake?.site_visit_done));
-  const classified = Boolean(service.service_type);
-  const assigned = Boolean(service.assigned_employee_id);
-  const steps = [
-    { label: 'Call details', done: true },
-    { label: required === false ? 'No site visit' : 'Site visit', done: visitDone },
-    { label: 'Service and product', done: classified },
-    { label: 'Assign technician', done: assigned },
-  ];
-  return (
-    <ol className="flex flex-wrap gap-1.5 text-xs font-medium">
-      {steps.map((item, idx) => (
-        <li
-          key={item.label}
-          className={cnStep(item.done, idx === steps.findIndex((step) => !step.done))}
-        >
-          {idx + 1}. {item.label}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function cnStep(done, current) {
-  if (current) return 'rounded-full border border-indigo-300 bg-indigo-50 px-2.5 py-0.5 text-indigo-800';
-  if (done) return 'rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-emerald-800';
-  return 'rounded-full border border-border px-2.5 py-0.5 text-muted-foreground';
-}
-
 function SiteVisitCard({ ctx }) {
   const { detail, run, caps, reload } = ctx;
   const intake = detail.data?.intake || {};
@@ -605,6 +579,13 @@ function SiteVisitCard({ ctx }) {
             <ReadRow label="Recorded at">{fmtDateTime(intake.site_visit_done_at)}</ReadRow>
           </>
         )}
+        {intake.mom?.notes && (
+          <div className="md:col-span-3">
+            <ReadRow label={`MOM notes${intake.mom.meeting_date ? ` · ${fmtDate(intake.mom.meeting_date)}` : ''}`}>
+              <span className="whitespace-pre-wrap">{intake.mom.notes}</span>
+            </ReadRow>
+          </div>
+        )}
       </div>
       {intake.site_visit_required && canRecord && ackFiles.length === 0 && (
         <div className="mt-3 space-y-2">
@@ -634,7 +615,13 @@ function SiteVisitCard({ ctx }) {
   );
 }
 
-function FieldDetailsCard({ ctx }) {
+// What is asked after the MOM notes: installation for a new customer, repair or troubleshoot for an existing one.
+const INTAKE_SERVICE_TYPES = {
+  New: ['Installation & Commissioning'],
+  Existing: ['Repair', 'Troubleshooting / Breakdown'],
+};
+
+function FieldDetailsCard({ ctx, title = 'Service and product', description, typeOptions, singleType = false }) {
   const { detail, meta, run, caps } = ctx;
   const s = detail.service;
   const intake = detail.data?.intake;
@@ -654,7 +641,7 @@ function FieldDetailsCard({ ctx }) {
   const [newProduct, setNewProduct] = useState({ category: '', name: '', model: '', serial_number: '' });
   const [supply, setSupply] = useState(blankSupply);
 
-  const serviceTypes = serviceTypesForCustomer(s.customer_type, meta);
+  const serviceTypes = typeOptions || serviceTypesForCustomer(s.customer_type, meta);
   const selectedWorkflows = workflowsForServiceTypes(form.service_types, meta);
   const repairPath = repairProductPath(selectedWorkflows, form.service_types);
   const savedRepairPath = repairProductPath(workflowsForServiceTypes(s.service_types, meta), s.service_types);
@@ -767,10 +754,10 @@ function FieldDetailsCard({ ctx }) {
 
   return (
     <SectionCard
-      title="Service and product"
-      description={s.status === 'Draft'
+      title={title}
+      description={description || (s.status === 'Draft'
         ? 'Save the service types and product types here, then submit the draft at the top of this page.'
-        : 'Filled after the site visit, when the problem and the product are known. The technician is assigned in the next step.'}
+        : 'Filled after the site visit, when the problem and the product are known. The technician is assigned in the next step.')}
       actions={s.service_type && canRecord && !editing && (
         <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="mr-1 h-3.5 w-3.5" />Edit</Button>
       )}
@@ -817,9 +804,11 @@ function FieldDetailsCard({ ctx }) {
               selected={form.service_types || []}
               onToggle={(value) => setForm((prev) => ({
                 ...prev,
-                service_types: (prev.service_types || []).includes(value)
-                  ? prev.service_types.filter((item) => item !== value)
-                  : [...(prev.service_types || []), value],
+                service_types: singleType
+                  ? ((prev.service_types || []).includes(value) ? [] : [value])
+                  : (prev.service_types || []).includes(value)
+                    ? prev.service_types.filter((item) => item !== value)
+                    : [...(prev.service_types || []), value],
               }))}
             />
             {selectedWorkflows.has('installation') && (
@@ -979,11 +968,173 @@ function FieldDetailsCard({ ctx }) {
   );
 }
 
+function SideRow({ icon: Icon, children }) {
+  return (
+    <div className="flex items-start gap-2.5 py-1 text-sm text-foreground">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1 break-words">{children || <span className="text-muted-foreground">—</span>}</div>
+    </div>
+  );
+}
+
+function RepairSidebar({ ctx }) {
+  const { detail, saveSection, canWork, caps, openTab } = ctx;
+  const s = detail.service;
+  const entries = detail.data?.comments?.entries || [];
+  const files = detail.attachments || [];
+  const closed = ['Closed', 'Cancelled'].includes(s.status);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const address = [s.site_address, s.city, s.state, s.pincode].filter(Boolean).join(', ');
+
+  const addComment = async () => {
+    const note = text.trim();
+    if (!note) return;
+    setBusy(true);
+    try {
+      await saveSection('comments', {
+        entries: [...entries, {
+          id: uid(), text: note, author: caps?.coordinate ? 'Coordinator' : 'Technician', at: new Date().toISOString(),
+        }],
+      });
+      setText('');
+    } catch {
+      /* shown by saveSection */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <SideCard icon={Building2} title="Customer & contact">
+        <SideRow icon={Building2}><span className="font-medium">{s.customer_name}</span></SideRow>
+        <SideRow icon={User}>{s.contact_person}</SideRow>
+        <SideRow icon={Phone}>
+          {s.mobile ? <a className="text-primary hover:underline" href={`tel:${s.mobile}`}>{s.mobile}</a> : null}
+        </SideRow>
+        {s.email && <SideRow icon={Mail}>{s.email}</SideRow>}
+        <SideRow icon={MapPin}>{address}</SideRow>
+      </SideCard>
+
+      <SideCard
+        icon={Wrench}
+        title="Technician & schedule"
+        actions={caps.coordinate && !closed && (
+          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setAssignOpen(true)}>
+            {s.assigned_employee_id ? 'Reassign' : 'Assign'}
+          </Button>
+        )}
+      >
+        <SideRow icon={User}>{s.assigned_name || <span className="text-muted-foreground">Not assigned yet</span>}</SideRow>
+        <SideRow icon={CalendarDays}>{s.planned_date ? fmtDate(s.planned_date) : <span className="text-muted-foreground">No planned date</span>}</SideRow>
+      </SideCard>
+
+      <SideCard icon={MessageSquareText} title="Activity / comments">
+        <ul className="max-h-56 space-y-2 overflow-y-auto">
+          {entries.slice(-5).reverse().map((entry) => (
+            <li key={entry.id} className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
+              <p className="whitespace-pre-wrap text-foreground">{entry.text}</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{entry.author || 'Team'} · {fmtDateTime(entry.at)}</p>
+            </li>
+          ))}
+          {entries.length === 0 && <li className="text-sm text-muted-foreground">No comments yet.</li>}
+        </ul>
+        {canWork && (
+          <div className="mt-3 flex gap-2">
+            <input
+              className={INPUT_CLASS}
+              placeholder="Add a comment…"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') addComment(); }}
+              aria-label="Add a comment"
+            />
+            <Button size="icon" className="shrink-0" onClick={addComment} disabled={busy || !text.trim()} aria-label="Send comment">
+              <Send className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+      </SideCard>
+
+      <SideCard
+        icon={Paperclip}
+        title="Files"
+        actions={(
+          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => openTab('files')}>
+            {canWork ? 'Upload' : 'View all'}
+          </Button>
+        )}
+      >
+        {files.length === 0 ? <p className="text-sm text-muted-foreground">No files yet.</p> : (
+          <ul className="space-y-1.5">
+            {files.slice(0, 4).map((file) => (
+              <li key={file.id} className="flex items-center gap-2 text-sm">
+                <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="truncate text-foreground" title={file.file_name}>{file.file_name}</span>
+              </li>
+            ))}
+            {files.length > 4 && (
+              <li><button type="button" className="text-xs text-primary hover:underline" onClick={() => openTab('files')}>+{files.length - 4} more</button></li>
+            )}
+          </ul>
+        )}
+      </SideCard>
+
+      <SideCard
+        icon={History}
+        title="History"
+        actions={<button type="button" className="text-xs text-primary hover:underline" onClick={() => openTab('history')}>View all</button>}
+      >
+        <ol className="space-y-2">
+          {detail.history.slice(0, 3).map((h) => (
+            <li key={h.id} className="border-l-2 border-border pl-2.5 text-xs">
+              <div className="font-medium text-foreground">{EVENT_LABELS[h.event_type] || h.event_type}{h.to_status ? ` → ${h.to_status}` : ''}</div>
+              <div className="text-muted-foreground">{h.user_name || 'System'} · {fmtDateTime(h.created_at)}</div>
+            </li>
+          ))}
+          {detail.history.length === 0 && <li className="text-sm text-muted-foreground">No history yet.</li>}
+        </ol>
+      </SideCard>
+
+      <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader><DialogTitle>Technician and schedule</DialogTitle></DialogHeader>
+          <AssignmentCard ctx={ctx} />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 export function OverviewTab({ ctx }) {
   const { detail, run, ask } = ctx;
   const s = detail.service;
   const [editOpen, setEditOpen] = useState(false);
   const [blocked, setBlocked] = useState(null);
+  const savedRepairPath = repairProductPath(workflowsForServiceTypes(s.service_types, ctx.meta), s.service_types);
+  if (savedRepairPath && s.status !== 'Draft') {
+    return <RepairProgress ctx={ctx} sidebar={<RepairSidebar ctx={ctx} />} />;
+  }
+  if (!s.service_type && s.status !== 'Draft') {
+    return (
+      <IntakeFlow
+        ctx={ctx}
+        serviceStep={(
+          <FieldDetailsCard
+            ctx={ctx}
+            title={s.customer_type === 'New' ? 'Installation' : 'Repair or troubleshoot'}
+            description={s.customer_type === 'New'
+              ? 'New customer: choose Installation & Commissioning, then add the product. The installation steps follow.'
+              : 'Existing customer: choose Repair or Troubleshooting, then pick the lead and the product.'}
+            typeOptions={INTAKE_SERVICE_TYPES[s.customer_type] || INTAKE_SERVICE_TYPES.Existing}
+            singleType
+          />
+        )}
+      />
+    );
+  }
   const caps = detail.caps;
   const closed = ['Closed', 'Cancelled'].includes(s.status);
 
@@ -1056,11 +1207,6 @@ export function OverviewTab({ ctx }) {
         </SectionCard>
       )}
       {s.status === 'Draft' && <FieldDetailsCard ctx={ctx} />}
-      {showIntake && (
-        <SectionCard title="How this request moves" description="The call is recorded first. Service type and product come after the visit. The technician is assigned last.">
-          <IntakeProgress service={s} intake={intake} />
-        </SectionCard>
-      )}
       <SectionCard
         title="Status"
         actions={<StatusBadge status={s.status} />}

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  ArrowDown, ArrowUp, Bell, ChevronLeft, ChevronRight, Download, FileText, History, Plus, Search, Settings2, X,
+  AlertCircle, ArrowDown, ArrowUp, Bell, CheckCircle2, ChevronLeft, ChevronRight, Download, FileSearch, FileText, History,
+  Layers, Loader2, Package, PlayCircle, Plus, Search, Settings2, Sparkles, UserCheck, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -11,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useRegisterPageHeader } from '@/contexts/PageHeaderContext';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import {
-  INPUT_CLASS, SUMMARY_CARDS, fmtDate, fmtDateTime, serviceApi, triggerDownload,
+  INPUT_CLASS, SUMMARY_CARDS, TONE_ICON, fmtDate, fmtDateTime, serviceApi, triggerDownload,
 } from '@/lib/serviceUtils';
 import { cn } from '@/lib/utils';
 import { PriorityBadge, StatusBadge } from '@/components/service/ServiceFields';
@@ -26,18 +27,45 @@ const EMPTY_FILTERS = {
 
 const COLUMNS = [
   { key: 'service_code', label: 'Service ID' },
-  { key: 'request_date', label: 'Date', sort: 'request_date' },
   { key: 'customer_name', label: 'Customer' },
-  { key: 'customer_type', label: 'Type' },
-  { key: 'lead_label', label: 'Lead' },
-  { key: 'product_name', label: 'Product' },
-  { key: 'serial_number', label: 'Serial no.' },
   { key: 'service_type', label: 'Service type' },
+  { key: 'product_name', label: 'Product' },
+  { key: 'progress', label: 'Current stage' },
   { key: 'priority', label: 'Priority', sort: 'priority' },
   { key: 'assigned_name', label: 'Technician' },
+  { key: 'request_date', label: 'Request date', sort: 'request_date' },
+  { key: 'expected_completion', label: 'Expected completion', sort: 'expected_completion' },
   { key: 'status', label: 'Status' },
-  { key: 'expected_completion', label: 'Expected', sort: 'expected_completion' },
 ];
+
+const CARD_ICONS = {
+  total: Layers,
+  new: Sparkles,
+  assigned: UserCheck,
+  in_progress: PlayCircle,
+  waiting_vendor: Package,
+  waiting_customer: Users,
+  completed: CheckCircle2,
+  overdue: AlertCircle,
+};
+
+function StagePill({ progress }) {
+  if (!progress) return <span className="text-muted-foreground">—</span>;
+  const percent = progress.steps ? Math.round((progress.done / progress.steps) * 100) : 0;
+  return (
+    <div className="min-w-[9rem]">
+      <div className="flex items-center gap-1.5 text-xs">
+        <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">
+          {progress.step}/{progress.steps}
+        </span>
+        <span className="truncate font-medium text-foreground">{progress.stage}</span>
+      </div>
+      <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
 
 export function ServiceMaintenance() {
   const navigate = useNavigate();
@@ -209,7 +237,7 @@ export function ServiceMaintenance() {
       {caps.manage && <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 className="mr-1 h-4 w-4" />Settings</Button>}
       {caps.coordinate && (
         <Button size="sm" onClick={() => { setDraftId(null); setCreateOpen(true); }} data-testid="create-service-request">
-          <Plus className="mr-1 h-4 w-4" />Create Service Request
+          <Plus className="mr-1 h-4 w-4" />New service request
         </Button>
       )}
     </div>
@@ -238,25 +266,30 @@ export function ServiceMaintenance() {
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         {SUMMARY_CARDS.map((card) => {
           const active = card.key === '' ? !filters.card && !filters.status : filters.card === card.key;
+          const Icon = CARD_ICONS[card.stat] || Layers;
+          const alert = card.key === 'overdue' && (stats.overdue || 0) > 0;
           return (
             <button
               key={card.label}
               type="button"
               onClick={() => (card.key === '' ? clearFilters() : pickCard(card.key))}
               className={cn(
-                'rounded-xl border bg-white px-3 py-3 text-left transition-colors hover:border-indigo-200 hover:shadow-sm',
-                active ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-border',
-                card.key === 'overdue' && (stats.overdue || 0) > 0 && 'border-rose-200',
+                'flex flex-col items-center gap-2 rounded-xl border bg-card px-3 py-4 text-center shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md',
+                active ? 'border-primary ring-2 ring-primary/20' : 'border-border',
+                alert && !active && 'border-rose-200 dark:border-rose-900',
               )}
               data-testid={`summary-card-${card.stat}`}
             >
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{card.label}</div>
-              <div className={cn('mt-1 text-2xl font-semibold', card.key === 'overdue' && (stats.overdue || 0) > 0 ? 'text-rose-700' : 'text-foreground')}>
+              <span className={cn('flex h-9 w-9 items-center justify-center rounded-lg', TONE_ICON[card.tone])}>
+                <Icon className="h-[18px] w-[18px]" />
+              </span>
+              <span className="text-xs font-medium leading-tight text-muted-foreground">{card.label}</span>
+              <span className={cn('text-2xl font-bold tabular-nums', alert ? 'text-rose-600' : 'text-foreground')}>
                 {stats[card.stat] ?? 0}
-              </div>
+              </span>
             </button>
           );
         })}
@@ -301,12 +334,12 @@ export function ServiceMaintenance() {
           <p className="text-xs text-indigo-700">Showing requests linked to one lead. <button type="button" className="underline" onClick={() => setFilters((p) => ({ ...p, lead_id: '' }))}>Show all</button></p>
         )}
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-lg border border-border">
           <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <thead className="bg-muted/60">
+              <tr className="text-left text-xs font-semibold text-muted-foreground">
                 {COLUMNS.map((column) => (
-                  <th key={column.key} className="whitespace-nowrap py-2 pr-3">
+                  <th key={column.key} className="whitespace-nowrap px-3 py-2.5">
                     {column.sort ? (
                       <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleSort(column)}>
                         {column.label}
@@ -315,17 +348,24 @@ export function ServiceMaintenance() {
                     ) : column.label}
                   </th>
                 ))}
-                <th className="py-2" />
               </tr>
             </thead>
             <tbody>
               {loading && data.items.length === 0 && (
-                <tr><td colSpan={COLUMNS.length + 1} className="py-8 text-center text-muted-foreground">Loading service requests…</td></tr>
+                <tr>
+                  <td colSpan={COLUMNS.length} className="py-14 text-center text-muted-foreground">
+                    <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-primary" />
+                    Loading service requests…
+                  </td>
+                </tr>
               )}
               {data.items.map((row) => (
                 <tr
                   key={row.id}
-                  className="cursor-pointer border-b border-border hover:bg-muted"
+                  className={cn(
+                    'cursor-pointer border-t border-border transition-colors hover:bg-muted/60',
+                    row.overdue && 'bg-rose-50/60 hover:bg-rose-50 dark:bg-rose-950/20',
+                  )}
                   onClick={() => {
                     if (row.status === 'Draft') {
                       setDraftId(row.id);
@@ -335,28 +375,40 @@ export function ServiceMaintenance() {
                     navigate(`/service-maintenance/${row.id}`);
                   }}
                 >
-                  <td className="whitespace-nowrap py-2 pr-3 font-mono text-xs">{row.service_code}</td>
-                  <td className="whitespace-nowrap py-2 pr-3">{fmtDate(row.request_date)}</td>
-                  <td className="py-2 pr-3 font-medium text-foreground">{row.customer_name}</td>
-                  <td className="py-2 pr-3 text-muted-foreground">{row.customer_type}</td>
-                  <td className="max-w-[12rem] truncate py-2 pr-3 text-muted-foreground" title={row.lead_label || ''}>{row.lead_label || '—'}</td>
-                  <td className="max-w-[12rem] truncate py-2 pr-3" title={row.product_name || ''}>{row.product_name || '—'}</td>
-                  <td className="py-2 pr-3 font-mono text-xs">{row.serial_number || '—'}</td>
-                  <td className="py-2 pr-3">{row.service_type || 'Not recorded yet'}</td>
-                  <td className="py-2 pr-3"><PriorityBadge priority={row.priority} /></td>
-                  <td className="py-2 pr-3">{row.assigned_name || <span className="text-muted-foreground">Unassigned</span>}</td>
-                  <td className="py-2 pr-3"><StatusBadge status={row.status} /></td>
-                  <td className={cn('whitespace-nowrap py-2 pr-3', row.overdue && 'font-semibold text-rose-700')}>
-                    {fmtDate(row.expected_completion)}{row.overdue ? ' · overdue' : ''}
+                  <td className={cn('whitespace-nowrap px-3 py-3 font-mono text-xs font-semibold', row.overdue ? 'text-rose-700 dark:text-rose-400' : 'text-primary')}>{row.service_code}</td>
+                  <td className="px-3 py-3">
+                    <div className="font-medium text-foreground">{row.customer_name}</div>
+                    <div className="text-xs text-muted-foreground">{row.customer_type} customer</div>
                   </td>
-                  <td className="py-2"><span className="text-xs font-medium text-indigo-700">View</span></td>
+                  <td className="max-w-[11rem] px-3 py-3">{row.service_type || <span className="text-muted-foreground">Not recorded yet</span>}</td>
+                  <td className="max-w-[11rem] truncate px-3 py-3" title={row.product_name || ''}>{row.product_name || '—'}</td>
+                  <td className="px-3 py-3"><StagePill progress={row.progress} /></td>
+                  <td className="px-3 py-3"><PriorityBadge priority={row.priority} /></td>
+                  <td className="whitespace-nowrap px-3 py-3">{row.assigned_name || <span className="text-muted-foreground">Unassigned</span>}</td>
+                  <td className="whitespace-nowrap px-3 py-3">{fmtDate(row.request_date)}</td>
+                  <td className={cn('whitespace-nowrap px-3 py-3', row.overdue && 'font-semibold text-rose-700 dark:text-rose-400')}>
+                    {fmtDate(row.expected_completion)}
+                  </td>
+                  <td className="px-3 py-3">
+                    {row.overdue
+                      ? <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">Overdue</span>
+                      : <StatusBadge status={row.status} />}
+                  </td>
                 </tr>
               ))}
               {!loading && data.items.length === 0 && (
                 <tr>
-                  <td colSpan={COLUMNS.length + 1} className="py-10 text-center text-muted-foreground">
-                    {filtersActive ? 'No service requests match these filters.' : 'No service requests yet.'}
-                    {!filtersActive && caps.coordinate ? ' Use “Create Service Request” to add the first one.' : ''}
+                  <td colSpan={COLUMNS.length} className="py-14 text-center">
+                    <FileSearch className="mx-auto mb-2 h-10 w-10 text-muted-foreground/60" />
+                    <p className="font-semibold text-foreground">No service requests found</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {filtersActive ? 'Try changing your filters.' : 'Create the first request to get started.'}
+                    </p>
+                    {!filtersActive && caps.coordinate && (
+                      <Button size="sm" className="mt-3" onClick={() => { setDraftId(null); setCreateOpen(true); }}>
+                        <Plus className="mr-1 h-4 w-4" />New service request
+                      </Button>
+                    )}
                   </td>
                 </tr>
               )}
@@ -391,9 +443,10 @@ export function ServiceMaintenance() {
               loadList();
               return;
             }
+            // Stay on the list: the new service number is in the grid, and opening it starts the site visit step.
             setCreateOpen(false);
             setDraftId(null);
-            navigate(`/service-maintenance/${id}`);
+            loadList();
           }}
         />
       )}

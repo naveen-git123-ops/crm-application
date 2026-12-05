@@ -93,15 +93,26 @@ export const PRIORITY_STYLES = {
 
 /** Summary cards on the listing page. `card` is the key the API understands. */
 export const SUMMARY_CARDS = [
-  { key: '', stat: 'total', label: 'Total' },
-  { key: 'new', stat: 'new', label: 'New' },
-  { key: 'assigned', stat: 'assigned', label: 'Assigned' },
-  { key: 'in_progress', stat: 'in_progress', label: 'In progress' },
-  { key: 'waiting_vendor', stat: 'waiting_vendor', label: 'Waiting for vendor' },
-  { key: 'waiting_customer', stat: 'waiting_customer', label: 'Waiting for customer' },
-  { key: 'completed', stat: 'completed', label: 'Completed' },
-  { key: 'overdue', stat: 'overdue', label: 'Overdue' },
+  { key: '', stat: 'total', label: 'Total', tone: 'slate' },
+  { key: 'new', stat: 'new', label: 'New', tone: 'sky' },
+  { key: 'assigned', stat: 'assigned', label: 'Assigned', tone: 'indigo' },
+  { key: 'in_progress', stat: 'in_progress', label: 'In progress', tone: 'blue' },
+  { key: 'waiting_vendor', stat: 'waiting_vendor', label: 'Waiting for vendor', tone: 'purple' },
+  { key: 'waiting_customer', stat: 'waiting_customer', label: 'Waiting for customer', tone: 'amber' },
+  { key: 'completed', stat: 'completed', label: 'Completed', tone: 'emerald' },
+  { key: 'overdue', stat: 'overdue', label: 'Overdue', tone: 'rose' },
 ];
+
+export const TONE_ICON = {
+  slate: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
+  sky: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+  indigo: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300',
+  blue: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
+  purple: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
+  amber: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  emerald: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  rose: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+};
 
 export const CUSTOMER_TYPE_COPY = {
   New: {

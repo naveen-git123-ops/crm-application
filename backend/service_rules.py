@@ -52,7 +52,7 @@ WORKFLOW_BY_SERVICE_TYPE = {
 # Sections of the per-request JSON document each workflow may write to.
 SECTIONS_BY_WORKFLOW = {
     WF_INSTALL: ('inspection', 'execution', 'commissioning', 'procurement', 'comments'),
-    WF_REPAIR: ('troubleshooting', 'work', 'final_test', 'comments'),
+    WF_REPAIR: ('troubleshooting', 'work', 'final_test', 'comments', 'pipeline', 'supply'),
     WF_AMC: ('amc', 'comments'),
 }
 
@@ -398,8 +398,12 @@ def site_visit_answer(value: Any) -> Optional[bool]:
     return None
 
 
-def validate_call_intake(payload: Dict[str, Any]) -> List[str]:
-    """What the representative can collect on the phone, before anyone knows the service or product."""
+def validate_call_intake(payload: Dict[str, Any], *, require_visit: bool = True, require_ack: bool = True) -> List[str]:
+    """What the representative can collect on the phone, before anyone knows the service or product.
+
+    The site visit answer is asked on the request page after the number is created, so the create call passes
+    require_visit=False. require_ack=False records only the Yes/No answer; the acknowledgement follows.
+    """
     errors: List[str] = []
     if str(payload.get('priority') or 'Medium') not in PRIORITIES:
         errors.append('Priority must be Low, Medium, High or Critical')
@@ -415,10 +419,12 @@ def validate_call_intake(payload: Dict[str, Any]) -> List[str]:
         errors.append('PIN code must be 6 digits')
     if len(str(payload.get('problem_description') or '').strip()) < 5:
         errors.append('Describe the problem the customer reported')
+    if not require_visit:
+        return errors
     visit = site_visit_answer(payload.get('site_visit_required'))
     if visit is None:
         errors.append('Say whether a site visit is required')
-    elif visit:
+    elif visit and require_ack:
         ack = payload.get('site_visit_acknowledgement')
         ack = ack if isinstance(ack, dict) else {}
         if not ack.get('acknowledged'):
@@ -494,7 +500,7 @@ def validate_create(payload: Dict[str, Any], config: Optional[Dict[str, Any]] = 
     if not service_types:
         if isinstance(payload.get('service_types'), list):
             errors.append('Select at least one service type')
-        errors.extend(validate_call_intake(payload))
+        errors.extend(validate_call_intake(payload, require_visit='site_visit_required' in payload))
         return errors
 
     workflows_preview = workflows_for_types(service_types)

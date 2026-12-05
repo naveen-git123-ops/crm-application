@@ -836,6 +836,46 @@ def supply_document(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
+def _save_supply_step(svc, doc: Dict[str, Any], value: Any) -> None:
+    """One step of the repair supply path, saved from the request page.
+
+    `product` updates the product columns. The rest merges into data.supply so
+    a request created before this path existed can still be completed.
+    """
+    if not isinstance(value, dict):
+        raise ServiceError('Supply details must be an object', 422)
+    value = dict(value)
+    product = value.pop('product', None)
+    if isinstance(product, dict):
+        name = _s(product.get('product_name'))
+        if not name:
+            raise ServiceError('Product name is required', 422)
+        try:
+            qty = float(product.get('quantity') or 0)
+        except (TypeError, ValueError):
+            qty = 0
+        if qty <= 0:
+            raise ServiceError('Quantity must be greater than zero', 422)
+        svc.product_name = name
+        svc.quantity = qty
+        for field in ('product_model', 'product_category'):
+            if field in product:
+                setattr(svc, field, _s(product.get(field)) or None)
+        if 'serial_number' in product:
+            serial = rules.normalize_serial(product.get('serial_number')) or None
+            if serial and not rules.validate_serial(serial):
+                raise ServiceError('Serial number may only use letters, numbers, - _ / . (3 to 60 characters)', 422)
+            svc.serial_number = serial
+    current = doc.get('supply') if isinstance(doc.get('supply'), dict) else {}
+    offer = {**(current.get('offer') or {}), **(value.pop('offer', None) or {})}
+    merged = {**current, **value, 'offer': offer}
+    if 'specification' in (product or {}):
+        merged['specification'] = _s(product.get('specification'))
+    normalized = supply_document({'supply': merged})
+    if normalized is not None:
+        doc['supply'] = normalized
+
+
 def _apply_supply(doc: Dict[str, Any], data: Dict[str, Any], workflows: List[str]) -> None:
     types = rules.selected_service_types(data)
     repair_offer = (
@@ -1343,15 +1383,20 @@ def update_intake(db: Session, svc, payload: Dict[str, Any], actor: Actor, caps:
             else (current.get('acknowledgement') or {})
         ),
     }
-    errors = rules.validate_call_intake(data)
+    answer_only = bool(payload.get('answer_only'))
+    errors = rules.validate_call_intake(data, require_ack=not answer_only)
     if errors:
         raise ServiceError(errors, 422)
+    if answer_only and data['site_visit_required'] is not None and not isinstance(
+            payload.get('site_visit_acknowledgement'), dict):
+        data['site_visit_acknowledgement'] = current.get('acknowledgement') or {}
     next_intake = _intake_doc(data)
     if current.get('site_visit_done') and next_intake.get('site_visit_required'):
-        next_intake['site_visit_done'] = True
-        next_intake['site_visit_done_at'] = current.get('site_visit_done_at')
-        next_intake['site_visit_done_by'] = current.get('site_visit_done_by')
-        next_intake['site_visit_findings'] = current.get('site_visit_findings')
+        for key in ('site_visit_done', 'site_visit_done_at', 'site_visit_done_by', 'site_visit_findings',
+                    'site_visit_date', 'site_visited_by'):
+            next_intake[key] = current.get(key)
+    if isinstance(current.get('mom'), dict):
+        next_intake['mom'] = current['mom']
     doc['intake'] = next_intake
     svc.data_json = _dumps(doc)
     add_history(db, svc.id, 'intake', actor,
@@ -1390,9 +1435,49 @@ def complete_site_visit(db: Session, svc, payload: Dict[str, Any], actor: Actor,
     intake['site_visit_done_by'] = actor.name
     findings = _s(payload.get('findings')) or None
     intake['site_visit_findings'] = findings
+    visit_date = _s(payload.get('visit_date'))
+    if visit_date and rules.parse_date(visit_date) is None:
+        raise ServiceError('Visit date is not a valid date', 422)
+    intake['site_visit_date'] = visit_date or None
+    intake['site_visited_by'] = _s(payload.get('visited_by')) or None
     doc['intake'] = intake
     svc.data_json = _dumps(doc)
     add_history(db, svc.id, 'site_visit', actor, detail=findings or 'Site visit completed')
+    db.commit()
+    db.refresh(svc)
+    return svc
+
+
+def save_mom(db: Session, svc, payload: Dict[str, Any], actor: Actor, caps: Dict[str, bool]) -> Any:
+    """Minutes of the meeting, written after the site visit (or straight after the call when no visit is needed)."""
+    if not caps.get('coordinate'):
+        raise ServiceError('Only a service coordinator can record the MOM notes', 403)
+    guard_edit(svc, actor, caps, _s(payload.get('reason')))
+    if svc.status in ('Closed', 'Cancelled'):
+        raise ServiceError('This request is closed', 409)
+    doc = _loads(svc.data_json, {})
+    intake = doc.get('intake') if isinstance(doc.get('intake'), dict) else {}
+    required = intake.get('site_visit_required')
+    if required is None:
+        raise ServiceError('Say whether a site visit is required before recording the MOM notes', 409)
+    if required and not intake.get('site_visit_done'):
+        raise ServiceError('Complete the site visit before recording the MOM notes', 409)
+    notes = _s(payload.get('notes'))
+    if len(notes) < 5:
+        raise ServiceError('MOM notes are required (at least 5 characters)', 422)
+    meeting_date = _s(payload.get('meeting_date')) or _today().isoformat()
+    if rules.parse_date(meeting_date) is None:
+        raise ServiceError('Meeting date is not a valid date', 422)
+    intake['mom'] = {
+        'notes': notes,
+        'attendees': _s(payload.get('attendees')) or None,
+        'meeting_date': meeting_date,
+        'recorded_by': actor.name,
+        'recorded_at': _now().isoformat(timespec='seconds'),
+    }
+    doc['intake'] = intake
+    svc.data_json = _dumps(doc)
+    add_history(db, svc.id, 'mom', actor, detail='MOM notes recorded')
     db.commit()
     db.refresh(svc)
     return svc
@@ -1422,6 +1507,8 @@ def record_field_details(db: Session, svc, payload: Dict[str, Any], actor: Actor
             raise ServiceError('Say whether a site visit is required before recording service and product details', 409)
         if intake.get('site_visit_required') and not intake.get('site_visit_done'):
             raise ServiceError('Complete the site visit before recording service and product details', 409)
+        if not svc.service_type and not _s((intake.get('mom') or {}).get('notes')):
+            raise ServiceError('Record the MOM notes before choosing the service', 409)
 
     data: Dict[str, Any] = {
         'customer_type': svc.customer_type,
@@ -1586,6 +1673,12 @@ def update_section(db: Session, svc, section: str, value: Any, actor: Actor, cap
     if errors:
         raise ServiceError(errors, 422)
     doc = _loads(svc.data_json, {})
+    if section == 'supply':
+        _save_supply_step(svc, doc, value)
+        svc.data_json = _dumps(doc)
+        add_history(db, svc.id, 'locked_edit' if locked else 'section_updated', actor, reason=reason or None, detail=section)
+        db.commit()
+        return doc
     if section == 'troubleshooting':
         rows = []
         for row in value:
@@ -2390,8 +2483,81 @@ def list_services(db: Session, caps: Dict[str, bool], employee_id: Optional[str]
         if chosen['product_types']:
             item['product_category'] = ', '.join(chosen['product_types'])
         item['overdue'] = is_overdue(svc)
+        item['progress'] = progress_of(svc)
         items.append(item)
     return {'items': items, 'total': total, 'page': page, 'page_size': page_size}
+
+
+REPAIR_SUPPLY_TYPES = (rules.ST_REPAIR_TROUBLE, 'Repair and Trouble shooting')
+
+
+def progress_of(svc) -> Dict[str, Any]:
+    """Current stage of a request, in the same order the request page shows it."""
+    chosen = classification_of(svc)
+    workflows = rules.workflows_for_types(chosen['service_types'])
+    doc = _loads(svc.data_json, {})
+    if not isinstance(doc, dict):
+        doc = {}
+    finished = svc.status in ('Completed', 'Closed')
+    classified = bool(chosen['service_types'] or svc.service_type)
+    repair_supply = workflows == [rules.WF_REPAIR] and any(t in REPAIR_SUPPLY_TYPES for t in chosen['service_types'])
+    intake = doc.get('intake') if isinstance(doc.get('intake'), dict) else {}
+    visit_needed = intake.get('site_visit_required')
+    # Requests that already have a service type predate these steps, so they count as done.
+    first_steps: List[Any] = [('Site visit', classified or visit_needed in (True, False))]
+    if visit_needed is True:
+        first_steps.append(('Site visit details', classified or bool(intake.get('site_visit_done'))))
+    first_steps.append(('MOM notes', classified or bool(_s((intake.get('mom') or {}).get('notes')))))
+    first_steps.append(('Installation' if svc.customer_type == rules.CUSTOMER_NEW else 'Repair or troubleshoot', classified))
+    if svc.status == 'Draft':
+        steps = [('Draft', False)]
+    elif not classified:
+        steps = first_steps
+    elif repair_supply:
+        supply = doc.get('supply') if isinstance(doc.get('supply'), dict) else {}
+        offer = supply.get('offer') if isinstance(supply.get('offer'), dict) else {}
+        pipeline = doc.get('pipeline') if isinstance(doc.get('pipeline'), dict) else {}
+        available = supply.get('product_available')
+        steps = [('Product', bool(_s(svc.product_name))), ('Stock', available in (True, False))]
+        if available is False:
+            steps += [('Vendor', bool(_s(supply.get('vendor_id')))),
+                      ('Offer to vendor', _num(offer.get('quote_amount') or supply.get('quote_amount')) > 0)]
+        for key, label in (('bom', 'BOM & costing'), ('offer_revision', 'Offer & revision'), ('follow_up', 'Follow-up')):
+            section = pipeline.get(key) if isinstance(pipeline.get(key), dict) else {}
+            steps.append((label, bool(section.get('saved'))))
+        close = pipeline.get('close') if isinstance(pipeline.get('close'), dict) else {}
+        result = close.get('result')
+        steps.append(('Won' if result == 'won' else 'Lost' if result == 'lost' else 'Won / Lost', result in ('won', 'lost')))
+    elif svc.workflow == rules.WF_INSTALL or rules.WF_INSTALL in workflows:
+        proc = doc.get('procurement') if isinstance(doc.get('procurement'), dict) else {}
+        insp = doc.get('inspection') if isinstance(doc.get('inspection'), dict) else {}
+        ex = doc.get('execution') if isinstance(doc.get('execution'), dict) else {}
+        com = doc.get('commissioning') if isinstance(doc.get('commissioning'), dict) else {}
+        steps = first_steps + [('Assign technician', bool(svc.assigned_employee_id)),
+                               ('Product available?', proc.get('product_available') in (True, False))]
+        if proc.get('product_available') is False:
+            steps += [('Vendor and pricing', bool(proc.get('vendor_id') and proc.get('quote_amount'))),
+                      ('Product received', bool(proc.get('product_received')))]
+        else:
+            steps.append(('Site inspection', bool(insp.get('inspection_date'))))
+        steps += [('Install and commission', ex.get('status') == 'Completed' and com.get('status') == 'Successful'),
+                  ('Resolve ticket', finished)]
+    else:
+        work = doc.get('work') if isinstance(doc.get('work'), dict) else {}
+        steps = first_steps + [('Assign technician', bool(svc.assigned_employee_id)),
+                               ('Work', bool(doc.get('troubleshooting') or doc.get('amc') or work)),
+                               ('Resolve ticket', finished)]
+    total = len(steps)
+    index = next((i for i, (_, done) in enumerate(steps) if not done), total - 1)
+    return {'stage': steps[index][0], 'step': index + 1, 'steps': total,
+            'done': sum(1 for _, done in steps if done)}
+
+
+def _num(value) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def export_csv(items: List[Dict[str, Any]]) -> str:

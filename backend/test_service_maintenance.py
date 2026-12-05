@@ -357,6 +357,10 @@ def test_service_type_waits_until_the_site_visit_is_done(db):
     sm.add_attachment(db, svc, file_name='ack.pdf', content=b'%PDF-1.4 ack', category='Site Visit Acknowledgement',
                       description='Customer agreed', actor=COORD_USER, caps=COORD, upload_fn=upload_ok)
     sm.complete_site_visit(db, svc, {'findings': 'Panel is burnt'}, COORD_USER, COORD)
+    with pytest.raises(ServiceError) as exc:
+        sm.record_field_details(db, svc, fields, COORD_USER, COORD)
+    assert 'mom' in str(exc.value).lower()
+    sm.save_mom(db, svc, {'notes': 'Customer wants the plant in November'}, COORD_USER, COORD)
     sm.record_field_details(db, svc, fields, COORD_USER, COORD)
     assert svc.service_type == rules.ST_INSTALL and svc.workflow == 'installation'
     assert svc.product_name == 'RO Plant'
@@ -455,6 +459,41 @@ def test_repair_follows_stock_then_vendor_offer(db):
     assert offer['vendor_name'] == 'Acme Spares'
     assert float(offer['offer']['quote_amount']) == 15000
     assert offer['offer']['remarks'] == 'Urgent'
+    sm.update_section(db, bought, 'pipeline', {
+        'bom': {'material_cost': 1000, 'service_cost': 500, 'saved': True},
+    }, COORD_USER, COORD)
+    sm.update_section(db, bought, 'pipeline', {
+        'offer_revision': {'amount': 2000, 'saved': True},
+    }, COORD_USER, COORD)
+    pipeline = sm._loads(bought.data_json, {})['pipeline']
+    assert pipeline['bom']['saved'] is True
+    assert pipeline['offer_revision']['amount'] == 2000
+    assert sm.progress_of(bought) == {'stage': 'Follow-up', 'step': 7, 'steps': 8, 'done': 6}
+    assert sm.progress_of(svc)['stage'] == 'BOM & costing'
+    assert sm.progress_of(svc)['steps'] == 6
+
+
+def test_old_repair_request_can_fill_supply_steps_later(db):
+    svc, _ = sm.create_service(db, call_payload(
+        site_visit_required=False,
+        service_types=[rules.ST_REPAIR_TROUBLE],
+        problem_category='Product Not Working',
+    ), COORD_USER, customer=CUSTOMER)
+    assert sm.progress_of(svc)['stage'] == 'Product'
+    sm.update_section(db, svc, 'supply', {
+        'product': {'product_name': 'Booster pump', 'quantity': 2, 'specification': '2 HP'},
+    }, COORD_USER, COORD)
+    assert svc.product_name == 'Booster pump'
+    assert sm.progress_of(svc)['stage'] == 'Stock'
+    sm.update_section(db, svc, 'supply', {'product_available': False}, COORD_USER, COORD)
+    sm.update_section(db, svc, 'supply', {'vendor_id': 'ven-1', 'vendor_name': 'Acme'}, COORD_USER, COORD)
+    sm.update_section(db, svc, 'supply', {'offer': {'quote_amount': 900}}, COORD_USER, COORD)
+    stored = sm._loads(svc.data_json, {})['supply']
+    assert stored['specification'] == '2 HP'
+    assert stored['vendor_name'] == 'Acme'
+    assert sm.progress_of(svc)['stage'] == 'BOM & costing'
+    with pytest.raises(ServiceError):
+        sm.update_section(db, svc, 'supply', {'product': {'product_name': '', 'quantity': 1}}, COORD_USER, COORD)
 
 
 def test_new_customer_repair_does_not_need_product_type(db):
@@ -474,6 +513,7 @@ def test_field_details_can_be_recorded_when_no_visit_is_needed(db):
         db, call_payload(customer_type='Existing', site_visit_required=False),
         COORD_USER, customer=CUSTOMER,
     )
+    sm.save_mom(db, svc, {'notes': 'Pump trips on start'}, COORD_USER, COORD)
     sm.record_field_details(db, svc, {
         'service_type': rules.ST_REPAIR, 'lead_id': 'lead-1', 'product_id': product.id,
         'problem_category': 'Product Not Working',
@@ -481,6 +521,64 @@ def test_field_details_can_be_recorded_when_no_visit_is_needed(db):
     assert svc.workflow == 'repair'
     assert svc.product_name == 'Booster Pump' and svc.lead_id == 'lead-1'
     assert svc.problem_description == 'Machine is not starting'
+
+
+def test_request_number_is_created_from_the_call_alone(db):
+    svc, created = sm.create_service(db, {
+        'customer_type': 'New', 'contact_person': 'Ravi', 'mobile': '9876543210',
+        'site_address': 'Plot 1, MIDC', 'problem_description': 'Need a new RO plant',
+    }, COORD_USER, customer=CUSTOMER)
+    assert created and svc.status == 'New' and svc.service_code.startswith('SVC-')
+    assert not svc.service_type
+    intake = sm._loads(svc.data_json, {})['intake']
+    assert intake['site_visit_required'] is None
+    assert sm.progress_of(svc) == {'stage': 'Site visit', 'step': 1, 'steps': 3, 'done': 0}
+
+
+def test_site_visit_yes_goes_through_details_then_mom(db):
+    svc, _ = sm.create_service(db, {
+        'customer_type': 'New', 'contact_person': 'Ravi', 'mobile': '9876543210',
+        'site_address': 'Plot 1, MIDC', 'problem_description': 'Need a new RO plant',
+    }, COORD_USER, customer=CUSTOMER)
+    sm.update_intake(db, svc, {'site_visit_required': True, 'answer_only': True}, COORD_USER, COORD)
+    assert sm.progress_of(svc) == {'stage': 'Site visit details', 'step': 2, 'steps': 4, 'done': 1}
+    with pytest.raises(ServiceError):
+        sm.save_mom(db, svc, {'notes': 'Too early to write this'}, COORD_USER, COORD)
+    sm.update_intake(db, svc, {
+        'site_visit_required': True,
+        'site_visit_acknowledgement': {'acknowledged': True, 'name': 'Ravi', 'notes': 'Agreed'},
+    }, COORD_USER, COORD)
+    sm.add_attachment(db, svc, file_name='ack.pdf', content=b'%PDF-1.4 ack', category='Site Visit Acknowledgement',
+                      description='Agreed', actor=COORD_USER, caps=COORD, upload_fn=upload_ok)
+    sm.complete_site_visit(db, svc, {
+        'findings': 'Space is ready', 'visit_date': '2026-12-06', 'visited_by': 'Asha',
+    }, COORD_USER, COORD)
+    assert sm.progress_of(svc)['stage'] == 'MOM notes'
+    sm.save_mom(db, svc, {'notes': 'Agreed on a 500 LPH plant', 'attendees': 'Ravi, Asha'}, COORD_USER, COORD)
+    intake = sm._loads(svc.data_json, {})['intake']
+    assert intake['mom']['attendees'] == 'Ravi, Asha' and intake['site_visit_date'] == '2026-12-06'
+    assert sm.progress_of(svc)['stage'] == 'Installation'
+    # changing the answer later keeps the MOM
+    sm.update_intake(db, svc, {'site_visit_required': False}, COORD_USER, COORD)
+    assert sm._loads(svc.data_json, {})['intake']['mom']['notes'] == 'Agreed on a 500 LPH plant'
+
+
+def test_no_site_visit_goes_straight_to_mom_then_installation_steps(db):
+    svc, _ = sm.create_service(db, {
+        'customer_type': 'New', 'contact_person': 'Ravi', 'mobile': '9876543210',
+        'site_address': 'Plot 1, MIDC', 'problem_description': 'Need a new RO plant',
+    }, COORD_USER, customer=CUSTOMER)
+    sm.update_intake(db, svc, {'site_visit_required': False}, COORD_USER, COORD)
+    assert sm.progress_of(svc)['stage'] == 'MOM notes'
+    with pytest.raises(ServiceError):
+        sm.save_mom(db, svc, {'notes': ''}, COORD_USER, COORD)
+    sm.save_mom(db, svc, {'notes': 'Wants installation by January'}, COORD_USER, COORD)
+    sm.record_field_details(db, svc, {
+        'service_types': [rules.ST_INSTALL], 'product_types': ['Water and Waste Water'],
+        'product_name': 'RO Plant', 'product_model': 'RO-500', 'quantity': 1, 'planned_date': '2026-12-20',
+    }, COORD_USER, COORD)
+    assert svc.workflow == 'installation'
+    assert sm.progress_of(svc) == {'stage': 'Assign technician', 'step': 4, 'steps': 8, 'done': 3}
 
 
 # --- status transitions --------------------------------------------------------

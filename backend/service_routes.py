@@ -486,6 +486,7 @@ def mount_service_routes(api_router) -> None:
             'can_edit': rules.can_edit_service(ctx.caps, service, ctx.employee_id),
             'locked': svc.status in rules.LOCKED_STATUSES,
             'overdue': sm.is_overdue(svc),
+            'progress': sm.progress_of(svc),
             'checklist_templates': {
                 key: rules.checklist_items(cfg, key, svc.product_category)
                 for key in ('installation_inspection', 'installation_execution', 'commissioning',
@@ -543,6 +544,14 @@ def mount_service_routes(api_router) -> None:
         need(ctx, 'coordinate', 'Only a service coordinator can record the site visit')
         with _guarded(ctx.db):
             sm.complete_site_visit(ctx.db, svc, body, ctx.actor, ctx.caps)
+        return build_detail(ctx, svc)
+
+    @api_router.post('/service-requests/{service_id}/mom')
+    def save_service_mom(service_id: str, body: Dict[str, Any] = Body(...), ctx: _Ctx = Depends(ctx_dep)):
+        svc = load_service(ctx, service_id)
+        need(ctx, 'coordinate', 'Only a service coordinator can record the MOM notes')
+        with _guarded(ctx.db):
+            sm.save_mom(ctx.db, svc, body, ctx.actor, ctx.caps)
         return build_detail(ctx, svc)
 
     @api_router.post('/service-requests/{service_id}/field-details')

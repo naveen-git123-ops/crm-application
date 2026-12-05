@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useRegisterPageHeader } from '@/contexts/PageHeaderContext';
-import { DETAIL_TABS, serviceApi } from '@/lib/serviceUtils';
+import { DETAIL_TABS, serviceApi, workflowsForServiceTypes } from '@/lib/serviceUtils';
+import { repairProductPath, supplyFromDoc } from '@/components/service/RepairSupply';
+import { ProgressSteps, repairProgress, serviceSteps, tabForStep } from '@/components/service/RepairFlow';
 import { CreateServiceRequest } from '@/components/service/CreateServiceRequest';
 import { PriorityBadge, StatusBadge, useReasonPrompt } from '@/components/service/ServiceFields';
 import {
@@ -25,6 +27,17 @@ const TAB_COMPONENTS = {
   report: ReportTab,
   history: HistoryTab,
 };
+
+function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return parts.slice(0, 2).map((part) => part[0].toUpperCase()).join('');
+}
+
+function repairSteps(service, data) {
+  const progress = repairProgress(service, supplyFromDoc(data), data?.pipeline);
+  return progress.stages.map((stage) => ({ id: stage.id, label: stage.label, done: progress.done[stage.id] }));
+}
 
 export function ServiceRequestDetail() {
   const { serviceId } = useParams();
@@ -100,15 +113,8 @@ export function ServiceRequestDetail() {
     setSearchParams(next, { replace: true });
   };
 
-  const actions = useMemo(() => (
-    <Button variant="outline" size="sm" onClick={() => navigate('/service-maintenance')}>
-      <ArrowLeft className="mr-1 h-4 w-4" />All service requests
-    </Button>
-  ), [navigate]);
-
   useRegisterPageHeader({
     subtitle: detail ? `${detail.service.service_code} · ${detail.service.customer_name || ''}` : 'Service request',
-    actions,
     enabled: true,
   });
 
@@ -160,30 +166,58 @@ export function ServiceRequestDetail() {
 
   const ctx = {
     id: s.id, detail, meta, lookups, run, reload: load, withLock, ask, canWork, caps,
-    locked: detail.locked, saveSection,
+    locked: detail.locked, saveSection, openTab: setTab,
   };
-  const Panel = TAB_COMPONENTS[tab];
+  const repairPath = repairProductPath(workflowsForServiceTypes(s.service_types, meta), s.service_types);
+  // Until the service is chosen there is no inspection or work to show, only the steps on the Overview.
+  const intakePhase = !s.service_type;
+  const visibleTabs = repairPath || intakePhase
+    ? detail.tabs.filter((key) => ['overview', 'customer', 'files', 'history'].includes(key))
+    : detail.tabs;
+  const activeTab = visibleTabs.includes(tab) ? tab : 'overview';
+  const Panel = TAB_COMPONENTS[activeTab];
 
   return (
     <div className="space-y-4 p-4 md:p-6" data-testid="service-detail">
-      <div className="rounded-xl border border-border bg-white p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold text-foreground">{s.service_code}</h2>
-          <StatusBadge status={s.status} />
-          <PriorityBadge priority={s.priority} />
-          {detail.overdue && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-800">Overdue</span>}
-          <span className="text-sm text-muted-foreground">{(s.service_types || []).join(', ') || s.service_type || 'Service type pending'} · {s.customer_type} customer</span>
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <Button variant="outline" size="sm" onClick={() => navigate('/service-maintenance')}>
+              <ArrowLeft className="mr-1 h-4 w-4" />Back to all requests
+            </Button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-bold text-foreground">{s.service_code}</h2>
+                <StatusBadge status={s.status} />
+                <PriorityBadge priority={s.priority} />
+                {detail.overdue && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                    <AlertCircle className="h-3 w-3" />Overdue
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                {[s.customer_name, s.product_name, (s.service_types || []).join(', ') || s.service_type || 'Service type pending'].filter(Boolean).join(' · ')}
+                {s.lead_id && (
+                  <>
+                    {' · '}
+                    <Link className="text-primary hover:underline" to={`/viewlead/${s.lead_id}`}>{s.lead_label || 'Open lead'}</Link>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+              {initials(s.assigned_name)}
+            </span>
+            <div className="text-sm leading-tight">
+              <div className="font-semibold text-foreground">{s.assigned_name || 'Unassigned'}</div>
+              <div className="text-xs text-muted-foreground">Technician</div>
+            </div>
+          </div>
         </div>
-        <div className="mt-1 text-sm text-foreground">
-          {s.customer_name}{s.product_name ? ` · ${s.product_name}` : ''}
-          {s.lead_id && (
-            <>
-              {' · Lead: '}
-              <Link className="text-indigo-700 hover:underline" to={`/viewlead/${s.lead_id}`}>{s.lead_label || 'Open lead'}</Link>
-            </>
-          )}
-        </div>
-        {detail.locked && (
+        {detail.locked && !repairPath && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted p-2 text-xs text-foreground">
             <Lock className="h-3.5 w-3.5" />
             This request is {s.status.toLowerCase()}.
@@ -192,10 +226,23 @@ export function ServiceRequestDetail() {
         )}
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
+      {!repairPath && (
+        <ProgressSteps
+          steps={serviceSteps(s, detail.data)}
+          onOpen={(step) => {
+            const target = tabForStep(s.workflow, step.id);
+            setTab(visibleTabs.includes(target) ? target : 'overview');
+          }}
+        />
+      )}
+      {repairPath && activeTab !== 'overview' && (
+        <ProgressSteps title="Repair progress" steps={repairSteps(s, detail.data)} onOpen={() => setTab('overview')} />
+      )}
+
+        <Tabs value={activeTab} onValueChange={setTab}>
         <div className="overflow-x-auto">
           <TabsList className="inline-flex w-max">
-            {detail.tabs.map((key) => <TabsTrigger key={key} value={key}>{DETAIL_TABS[key] || key}</TabsTrigger>)}
+            {visibleTabs.map((key) => <TabsTrigger key={key} value={key}>{DETAIL_TABS[key] || key}</TabsTrigger>)}
           </TabsList>
         </div>
       </Tabs>
