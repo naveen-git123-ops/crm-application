@@ -51,7 +51,7 @@ WORKFLOW_BY_SERVICE_TYPE = {
 
 # Sections of the per-request JSON document each workflow may write to.
 SECTIONS_BY_WORKFLOW = {
-    WF_INSTALL: ('inspection', 'execution', 'commissioning', 'procurement', 'comments'),
+    WF_INSTALL: ('inspection', 'execution', 'commissioning', 'procurement', 'comments', 'pipeline'),
     WF_REPAIR: ('troubleshooting', 'work', 'final_test', 'comments', 'pipeline', 'supply'),
     WF_AMC: ('amc', 'comments'),
 }
@@ -555,8 +555,7 @@ def validate_create(payload: Dict[str, Any], config: Optional[Dict[str, Any]] = 
         and any(item in (ST_REPAIR_TROUBLE, 'Repair and Trouble shooting') for item in service_types)
     )
     if ctype == CUSTOMER_EXISTING and not repair_supply:
-        if cfg.get('require_lead_for_existing') and _blank(payload.get('lead_id')):
-            errors.append('Select the existing lead this service belongs to')
+        # A lead is optional: it only links the request to one when the customer has it.
         if _blank(payload.get('product_id')) and not product_types:
             errors.append('Select the affected product, or register it first')
 

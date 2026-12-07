@@ -24,6 +24,7 @@ import {
 } from '@/components/service/RepairSupply';
 import { RepairProgress, SideCard } from '@/components/service/RepairFlow';
 import { IntakeFlow } from '@/components/service/IntakeFlow';
+import { InstallationFlow } from '@/components/service/InstallationFlow';
 import { SectionForm, TroubleshootingForm } from '@/components/service/SectionForm';
 
 function errorText(err, fallback) {
@@ -259,144 +260,8 @@ function CommentsCard({ ctx }) {
 }
 
 function InstallationJobCard({ ctx }) {
-  const { detail, lookups, saveSection, canWork } = ctx;
-  const s = detail.service;
-  const proc = detail.data?.procurement || {};
-  const [form, setForm] = useState({
-    product_available: proc.product_available,
-    vendor_id: proc.vendor_id || '',
-    vendor_name: proc.vendor_name || '',
-    quote_amount: proc.quote_amount || '',
-    currency: proc.currency || 'INR',
-    delivery_date: proc.delivery_date || '',
-    notes: proc.notes || '',
-    product_received: Boolean(proc.product_received),
-  });
-  const [busy, setBusy] = useState(false);
-  const vendors = lookups?.vendors || [];
-  const assigned = Boolean(s.assigned_employee_id);
-
-  useEffect(() => {
-    setForm({
-      product_available: proc.product_available,
-      vendor_id: proc.vendor_id || '',
-      vendor_name: proc.vendor_name || '',
-      quote_amount: proc.quote_amount || '',
-      currency: proc.currency || 'INR',
-      delivery_date: proc.delivery_date || '',
-      notes: proc.notes || '',
-      product_received: Boolean(proc.product_received),
-    });
-  }, [proc.product_available, proc.vendor_id, proc.quote_amount, proc.delivery_date, proc.notes, proc.product_received, proc.vendor_name]);
-
-  const setAvailable = (value) => setForm((prev) => ({ ...prev, product_available: value }));
-
-  const save = async (extra = {}) => {
-    setBusy(true);
-    try {
-      const vendor = vendors.find((item) => item.id === form.vendor_id);
-      await saveSection('procurement', {
-        ...form,
-        ...extra,
-        vendor_name: vendor?.company_name || form.vendor_name,
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (s.workflow !== 'installation') return null;
-
-  const insp = detail.data?.inspection || {};
-  const ex = detail.data?.execution || {};
-  const com = detail.data?.commissioning || {};
-  const vendorPath = form.product_available === false;
-  const installDone = ex.status === 'Completed' && com.status === 'Successful';
-  const steps = [
-    { label: 'Assign technician', done: assigned },
-    { label: 'Product available?', done: form.product_available != null },
-    ...(vendorPath
-      ? [
-        { label: 'Vendor and pricing', done: Boolean(form.vendor_id && form.quote_amount) },
-        { label: 'Product received', done: form.product_received },
-      ]
-      : [{ label: 'Site visit', done: form.product_available === true && Boolean(insp.inspection_date) }]),
-    { label: 'Install and commission', done: installDone },
-    { label: 'Resolve ticket', done: ['Completed', 'Closed'].includes(s.status) },
-  ];
-
-  return (
-    <SectionCard
-      title="Installation job"
-      description="After the technician is assigned, first record whether the product is available. If it is, continue with the site visit. If it is not, source it from a vendor the same way as a lead."
-    >
-      <ol className="mb-4 flex flex-wrap gap-1.5 text-xs font-medium">
-        {steps.map((item, idx) => (
-          <li key={item.label} className={cnStep(item.done, idx === steps.findIndex((step) => !step.done))}>
-            {idx + 1}. {item.label}
-          </li>
-        ))}
-      </ol>
-
-      {!assigned && (
-        <p className="text-sm text-muted-foreground">Assign a technician first. Then the technician records whether the product is available.</p>
-      )}
-
-      {assigned && (
-        <div className="space-y-4">
-          <div>
-            <div className="mb-2 text-xs font-medium text-muted-foreground">Is the product available?</div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <button type="button" disabled={!canWork} onClick={() => setAvailable(true)} className={`rounded-xl border p-4 text-left ${form.product_available === true ? 'border-indigo-400 bg-indigo-50' : 'border-border hover:bg-muted'}`}>
-                <div className="font-semibold">Yes — product is available</div>
-                <p className="mt-1 text-sm text-muted-foreground">Continue with the site visit, installation and commissioning.</p>
-              </button>
-              <button type="button" disabled={!canWork} onClick={() => setAvailable(false)} className={`rounded-xl border p-4 text-left ${form.product_available === false ? 'border-indigo-400 bg-indigo-50' : 'border-border hover:bg-muted'}`}>
-                <div className="font-semibold">No — source from vendor</div>
-                <p className="mt-1 text-sm text-muted-foreground">Select the vendor, enter pricing, then mark the product received.</p>
-              </button>
-            </div>
-          </div>
-
-          {form.product_available === true && (
-            <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-              Use the Inspection, Visits and Work Log tabs for the site visit, installation and commissioning. Add comments and files until the ticket is resolved.
-            </p>
-          )}
-
-          {form.product_available === false && (
-            <div className="space-y-3 rounded-lg border border-border p-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-vendor">Vendor</label>
-                <select id="svc-vendor" className={INPUT_CLASS} disabled={!canWork} value={form.vendor_id} onChange={(e) => setForm((prev) => ({ ...prev, vendor_id: e.target.value }))}>
-                  <option value="">Select vendor…</option>
-                  {vendors.map((vendor) => (
-                    <option key={vendor.id} value={vendor.id}>{vendor.company_name}</option>
-                  ))}
-                </select>
-              </div>
-              <FieldGrid>
-                <FormField field={{ key: 'quote_amount', label: 'Vendor price', type: 'number', required: true }} value={form.quote_amount} onChange={(value) => setForm((prev) => ({ ...prev, quote_amount: value }))} disabled={!canWork} />
-                <FormField field={{ key: 'currency', label: 'Currency', type: 'text' }} value={form.currency} onChange={(value) => setForm((prev) => ({ ...prev, currency: value }))} disabled={!canWork} />
-                <FormField field={{ key: 'delivery_date', label: 'Expected delivery', type: 'date' }} value={form.delivery_date} onChange={(value) => setForm((prev) => ({ ...prev, delivery_date: value }))} disabled={!canWork} />
-                <FormField field={{ key: 'proc-notes', label: 'Vendor / pricing notes', type: 'textarea', wide: true }} value={form.notes} onChange={(value) => setForm((prev) => ({ ...prev, notes: value }))} disabled={!canWork} />
-              </FieldGrid>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" disabled={!canWork} checked={form.product_received} onChange={(e) => setForm((prev) => ({ ...prev, product_received: e.target.checked }))} />
-                Product has been received and the site visit can start
-              </label>
-            </div>
-          )}
-
-          {canWork && form.product_available != null && (
-            <div className="flex justify-end">
-              <Button onClick={() => save()} disabled={busy}>{busy ? 'Saving…' : 'Save job details'}</Button>
-            </div>
-          )}
-        </div>
-      )}
-    </SectionCard>
-  );
+  if (ctx.detail.service.workflow !== 'installation') return null;
+  return <InstallationFlow ctx={ctx} />;
 }
 
 function RepairJobCard({ ctx }) {
@@ -437,6 +302,12 @@ function RepairJobCard({ ctx }) {
       </p>
     </SectionCard>
   );
+}
+
+function cnStep(done, current) {
+  if (current) return 'rounded-full border border-indigo-300 bg-indigo-50 px-2.5 py-0.5 text-indigo-800';
+  if (done) return 'rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-emerald-800';
+  return 'rounded-full border border-border px-2.5 py-0.5 text-muted-foreground';
 }
 
 function SiteVisitCard({ ctx }) {
@@ -645,7 +516,6 @@ function FieldDetailsCard({ ctx, title = 'Service and product', description, typ
   const selectedWorkflows = workflowsForServiceTypes(form.service_types, meta);
   const repairPath = repairProductPath(selectedWorkflows, form.service_types);
   const savedRepairPath = repairProductPath(workflowsForServiceTypes(s.service_types, meta), s.service_types);
-  const leadRequired = s.customer_type === 'Existing' && config.require_lead_for_existing !== false;
   const supplyKey = JSON.stringify(detail.data?.supply || null);
 
   useEffect(() => {
@@ -843,13 +713,11 @@ function FieldDetailsCard({ ctx, title = 'Service and product', description, typ
           {!repairPath && s.customer_type === 'Existing' && (
             <div className="space-y-3">
               <div className="space-y-2">
-                <h4 className="text-sm font-semibold text-foreground">Lead{leadRequired && <span className="text-rose-600"> *</span>}</h4>
+                <h4 className="text-sm font-semibold text-foreground">Lead <span className="font-normal text-muted-foreground">(optional)</span></h4>
                 {!profile ? (
                   <p className="text-sm text-muted-foreground">Loading leads and products…</p>
                 ) : profile.leads.length === 0 ? (
-                  <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                    No lead exists for this customer. Create the lead from the Leads screen first, then come back.
-                  </p>
+                  <p className="text-sm text-muted-foreground">This customer has no lead. You can continue without one.</p>
                 ) : (
                   <div className="max-h-40 space-y-1.5 overflow-y-auto">
                     {profile.leads.map((lead) => (

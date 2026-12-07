@@ -312,7 +312,6 @@ export function ServiceSettingsDialog({ open, onClose, meta, onSaved }) {
           </TabsList>
 
           <TabsContent value="rules" className="space-y-3 pt-3">
-            {flag('require_lead_for_existing', 'Existing customers must pick a lead', 'The request is then always linked to a lead.')}
             {flag('amc_required', 'AMC visits need an active contract', 'Blocks booking an AMC visit without a contract that covers the product.')}
             {flag('allow_unassigned', 'Allow work without an assigned technician', 'Normally a technician is required before work starts.')}
             {flag('vendor_approval_required', 'Vendor repair needs an approval step', 'Hides the shortcut that skips “Awaiting Approval”.')}

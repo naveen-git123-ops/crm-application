@@ -311,13 +311,13 @@ def test_new_customer_installation_via_api(world):
     assert world.get('/api/service-requests', headers=COORD).json()['total'] == 1
 
 
-def test_existing_customer_must_pick_a_lead_and_product(world):
+def test_existing_customer_must_pick_a_product_and_a_given_lead_must_match(world):
     base = {'customer_type': 'Existing', 'service_type': 'Repair', 'customer_id': 'cust-1',
             'problem_category': 'Other', 'problem_description': 'Something broke badly'}
     missing = world.post('/api/service-requests', headers=COORD, json=base)
     assert missing.status_code == 422
     text = ' '.join(missing.json()['detail']).lower()
-    assert 'lead' in text and 'product' in text
+    assert 'product' in text and 'lead' not in text
     wrong = world.post('/api/service-requests', headers=COORD, json={**base, 'lead_id': 'lead-3'})
     assert wrong.status_code == 422 and 'different customer' in str(wrong.json()['detail']) \
         or 'does not belong' in str(wrong.json()['detail'])

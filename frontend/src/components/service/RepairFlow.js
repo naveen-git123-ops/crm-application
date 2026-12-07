@@ -76,6 +76,36 @@ export function intakeSteps(service, data) {
   return steps;
 }
 
+/**
+ * Installation: assign the technician, is the product available? If not: vendor, BOM & costing, offer & revision,
+ * follow-up and product received. Then the site visit / installation, then resolve.
+ */
+export function installationSteps(service, data) {
+  const doc = data && typeof data === 'object' ? data : {};
+  const proc = doc.procurement || {};
+  const pipeline = doc.pipeline || {};
+  const ex = doc.execution || {};
+  const com = doc.commissioning || {};
+  const steps = [
+    { id: 'assign', label: 'Assign technician', done: Boolean(service.assigned_employee_id) },
+    { id: 'available', label: 'Product available?', done: proc.product_available === true || proc.product_available === false },
+  ];
+  if (proc.product_available === false) {
+    steps.push(
+      { id: 'vendor', label: 'Vendor selected', done: Boolean(proc.vendor_id && proc.quote_amount) },
+      { id: 'bom', label: 'BOM & costing', done: Boolean(pipeline.bom?.saved) },
+      { id: 'offer_revision', label: 'Offer & revision', done: Boolean(pipeline.offer_revision?.saved) },
+      { id: 'follow_up', label: 'Follow-up', done: Boolean(pipeline.follow_up?.saved) },
+      { id: 'received', label: 'Product received', done: Boolean(proc.product_received) },
+    );
+  }
+  steps.push(
+    { id: 'site', label: 'Site visit / installation', done: ex.status === 'Completed' && com.status === 'Successful' },
+    { id: 'resolve', label: 'Resolve ticket', done: ['Completed', 'Closed'].includes(service.status) },
+  );
+  return steps;
+}
+
 /** Steps for requests that are not on the repair supply path. Mirrors progress_of() on the server. */
 export function serviceSteps(service, data) {
   const first = intakeSteps(service, data);
@@ -88,26 +118,7 @@ function workflowSteps(service, data) {
   const finished = ['Completed', 'Closed'].includes(service.status);
   const assigned = Boolean(service.assigned_employee_id);
   if (service.workflow === 'installation') {
-    const proc = doc.procurement || {};
-    const ex = doc.execution || {};
-    const com = doc.commissioning || {};
-    const steps = [
-      { id: 'assign', label: 'Assign technician', done: assigned },
-      { id: 'available', label: 'Product available?', done: proc.product_available === true || proc.product_available === false },
-    ];
-    if (proc.product_available === false) {
-      steps.push(
-        { id: 'vendor', label: 'Vendor and pricing', done: Boolean(proc.vendor_id && proc.quote_amount) },
-        { id: 'received', label: 'Product received', done: Boolean(proc.product_received) },
-      );
-    } else {
-      steps.push({ id: 'inspection', label: 'Site inspection', done: Boolean(doc.inspection?.inspection_date) });
-    }
-    steps.push(
-      { id: 'install', label: 'Install and commission', done: ex.status === 'Completed' && com.status === 'Successful' },
-      { id: 'resolve', label: 'Resolve ticket', done: finished },
-    );
-    return steps;
+    return installationSteps(service, doc);
   }
   if (service.workflow === 'repair') {
     const entries = Array.isArray(doc.troubleshooting) ? doc.troubleshooting : [];
@@ -127,7 +138,10 @@ function workflowSteps(service, data) {
 }
 
 const STEP_TABS = {
-  installation: { assign: 'overview', available: 'overview', vendor: 'overview', received: 'overview', inspection: 'inspection', install: 'worklog', resolve: 'overview' },
+  installation: {
+    assign: 'overview', available: 'overview', vendor: 'overview', bom: 'overview', offer_revision: 'overview',
+    follow_up: 'overview', received: 'overview', site: 'inspection', resolve: 'overview',
+  },
   repair: { assign: 'overview', diagnose: 'inspection', work: 'worklog', test: 'worklog', resolve: 'overview' },
   amc: { assign: 'overview', work: 'inspection', resolve: 'overview' },
 };
@@ -257,7 +271,7 @@ function RepairStepper({ progress, active, onOpen }) {
   );
 }
 
-function StageCard({ icon: Icon, title, description, actions, children, footer }) {
+export function StageCard({ icon: Icon, title, description, actions, children, footer }) {
   return (
     <section className="rounded-xl border border-border bg-card shadow-sm">
       <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
@@ -510,7 +524,7 @@ function EditButton({ show, onClick }) {
   return <Button variant="outline" size="sm" onClick={onClick}>Edit</Button>;
 }
 
-function BomStage({ saved, canWork, onSave }) {
+export function BomStage({ saved, canWork, onSave }) {
   const stage = useStageForm(saved, {
     material_cost: saved?.material_cost ?? '',
     service_cost: saved?.service_cost ?? '',
@@ -523,7 +537,7 @@ function BomStage({ saved, canWork, onSave }) {
     <StageCard
       icon={Calculator}
       title="BOM & costing"
-      description="Material, service and other cost for this repair."
+      description="Material, service and other cost for this job."
       actions={<EditButton show={canWork && !editing} onClick={() => stage.setEditing(true)} />}
       footer={canWork && editing && (
         <Button onClick={() => stage.run(() => onSave({ ...form, total, saved: true }))} disabled={stage.busy} className="min-w-[14rem]">
@@ -555,7 +569,7 @@ function BomStage({ saved, canWork, onSave }) {
   );
 }
 
-function OfferStage({ saved, canWork, onSave }) {
+export function OfferStage({ saved, canWork, onSave }) {
   const stage = useStageForm(saved, {
     amount: saved?.amount ?? '',
     revision: saved?.revision || '1',
@@ -598,7 +612,7 @@ function OfferStage({ saved, canWork, onSave }) {
   );
 }
 
-function FollowStage({ saved, canWork, onSave }) {
+export function FollowStage({ saved, canWork, onSave }) {
   const stage = useStageForm(saved, {
     follow_up_date: saved?.follow_up_date || '',
     next_date: saved?.next_date || '',

@@ -2530,17 +2530,19 @@ def progress_of(svc) -> Dict[str, Any]:
         steps.append(('Won' if result == 'won' else 'Lost' if result == 'lost' else 'Won / Lost', result in ('won', 'lost')))
     elif svc.workflow == rules.WF_INSTALL or rules.WF_INSTALL in workflows:
         proc = doc.get('procurement') if isinstance(doc.get('procurement'), dict) else {}
-        insp = doc.get('inspection') if isinstance(doc.get('inspection'), dict) else {}
+        pipeline = doc.get('pipeline') if isinstance(doc.get('pipeline'), dict) else {}
         ex = doc.get('execution') if isinstance(doc.get('execution'), dict) else {}
         com = doc.get('commissioning') if isinstance(doc.get('commissioning'), dict) else {}
         steps = first_steps + [('Assign technician', bool(svc.assigned_employee_id)),
                                ('Product available?', proc.get('product_available') in (True, False))]
         if proc.get('product_available') is False:
-            steps += [('Vendor and pricing', bool(proc.get('vendor_id') and proc.get('quote_amount'))),
-                      ('Product received', bool(proc.get('product_received')))]
-        else:
-            steps.append(('Site inspection', bool(insp.get('inspection_date'))))
-        steps += [('Install and commission', ex.get('status') == 'Completed' and com.get('status') == 'Successful'),
+            steps.append(('Vendor selected', bool(proc.get('vendor_id') and proc.get('quote_amount'))))
+            for key, label in (('bom', 'BOM & costing'), ('offer_revision', 'Offer & revision'),
+                               ('follow_up', 'Follow-up')):
+                section = pipeline.get(key) if isinstance(pipeline.get(key), dict) else {}
+                steps.append((label, bool(section.get('saved'))))
+            steps.append(('Product received', bool(proc.get('product_received'))))
+        steps += [('Site visit / installation', ex.get('status') == 'Completed' and com.get('status') == 'Successful'),
                   ('Resolve ticket', finished)]
     else:
         work = doc.get('work') if isinstance(doc.get('work'), dict) else {}
