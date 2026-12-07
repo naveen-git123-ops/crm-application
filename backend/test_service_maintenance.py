@@ -407,6 +407,68 @@ def test_installation_vendor_path_waits_for_the_product(db):
     assert svc.status == 'In Progress'
 
 
+def _track(db, svc, value):
+    sm.update_section(db, svc, 'repair_track', value, COORD_USER, COORD)
+
+
+def _stage(svc):
+    return sm.progress_of(svc)['stage']
+
+
+def test_repair_in_warranty_is_collected_sent_claimed_and_returned(db):
+    svc = new_repair(db)
+    assert _stage(svc) == 'Assign technician'
+    assign(db, svc)
+    assert _stage(svc) == 'In warranty?'
+    _track(db, svc, {'in_warranty': True})
+    assert svc.status == 'In Progress' and _stage(svc) == 'Collected from client'
+    _track(db, svc, {'collected': {'date': '2026-12-08', 'by': 'Asha', 'saved': True}})
+    assert _stage(svc) == 'Sent to vendor'
+    _track(db, svc, {'sent': {'date': '2026-12-09', 'vendor_name': 'Acme', 'claim_no': 'W-1', 'saved': True}})
+    assert svc.status == 'Waiting for Vendor' and _stage(svc) == 'Warranty claim'
+    _track(db, svc, {'claim': {'status': 'Under review'}})
+    assert _stage(svc) == 'Warranty claim'
+    _track(db, svc, {'claim': {'status': 'Repaired', 'date': '2026-12-15'}})
+    assert _stage(svc) == 'Received from vendor'
+    _track(db, svc, {'from_vendor': {'date': '2026-12-16', 'saved': True}})
+    assert svc.status == 'In Progress' and _stage(svc) == 'Returned to client'
+    blockers = rules.work_blockers(sm.build_ctx(db, svc))
+    assert any('Returned to client' in item for item in blockers)
+    _track(db, svc, {'delivered': {'date': '2026-12-17', 'received_by': 'Ravi', 'saved': True}})
+    assert not any('Complete the step' in item for item in rules.work_blockers(sm.build_ctx(db, svc)))
+    assert _stage(svc) == 'Resolve ticket'
+
+
+def test_repair_out_of_warranty_is_brought_to_the_warehouse_and_repaired(db):
+    svc = new_repair(db)
+    assign(db, svc)
+    _track(db, svc, {'in_warranty': False})
+    assert _stage(svc) == 'Brought to warehouse'
+    _track(db, svc, {'collected': {'date': '2026-12-08', 'saved': True}})
+    assert _stage(svc) == 'Repair work'
+    _track(db, svc, {'repair': {'work_done': 'Bearing replaced', 'saved': True}})
+    assert _stage(svc) == 'Returned to client'
+    assert not any('Sent to vendor' in label for label in
+                   (label for _, label, _ in rules.repair_track_steps(sm.service_dict(svc), sm._loads(svc.data_json, {}))))
+
+
+def test_rejected_warranty_claim_can_fall_back_to_a_warehouse_repair(db):
+    svc = new_repair(db)
+    assign(db, svc)
+    _track(db, svc, {'in_warranty': True, 'collected': {'saved': True},
+                     'sent': {'saved': True}, 'claim': {'status': 'Rejected'}})
+    assert svc.status == 'In Progress'
+    _track(db, svc, {'in_warranty': False})
+    assert _stage(svc) == 'Repair work'
+
+
+def test_repair_already_worked_on_site_keeps_the_old_steps(db):
+    svc = new_repair(db)
+    assign(db, svc)
+    finish_repair_work(db, svc)
+    assert not rules.uses_repair_track(sm.service_dict(svc), sm._loads(svc.data_json, {}))
+
+
 def test_repair_follows_stock_then_vendor_offer(db):
     in_stock = call_payload(
         site_visit_required=False,

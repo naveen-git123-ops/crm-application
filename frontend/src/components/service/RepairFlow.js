@@ -106,6 +106,57 @@ export function installationSteps(service, data) {
   return steps;
 }
 
+export const CLAIM_STATUSES = ['Submitted', 'Under review', 'Approved', 'Repaired', 'Replaced', 'Rejected'];
+const CLAIM_DONE = ['Repaired', 'Replaced'];
+
+/** Repair requests follow the warranty / warehouse track, unless they were already worked the on-site way. */
+export function usesRepairTrack(service, data) {
+  if (service.workflow !== 'repair') return false;
+  const types = service.service_types?.length ? service.service_types : [service.service_type];
+  if (types.some((item) => item === 'Repair and Troubleshooting' || item === 'Repair and Trouble shooting')) return false;
+  const doc = data && typeof data === 'object' ? data : {};
+  const warranty = doc.repair_track?.in_warranty;
+  if (warranty === true || warranty === false) return true;
+  const worked = (list) => (Array.isArray(list) ? list.length > 0 : Boolean(list && Object.keys(list).length));
+  return !(worked(doc.troubleshooting) || worked(doc.work) || worked(doc.final_test));
+}
+
+/**
+ * In warranty: collected from the client, sent to the vendor, warranty claim, received from the vendor.
+ * Not in warranty: brought to our warehouse and repaired. Both end with the product going back to the client.
+ * Mirrors repair_track_steps() on the server.
+ */
+export function repairTrackSteps(service, data) {
+  const doc = data && typeof data === 'object' ? data : {};
+  const track = doc.repair_track || {};
+  const saved = (key) => Boolean(track[key]?.saved);
+  const warranty = track.in_warranty;
+  const steps = [
+    { id: 'assign', label: 'Assign technician', done: Boolean(service.assigned_employee_id) },
+    { id: 'warranty', label: 'In warranty?', done: warranty === true || warranty === false },
+  ];
+  if (warranty === true) {
+    steps.push(
+      { id: 'collected', label: 'Collected from client', done: saved('collected') },
+      { id: 'sent', label: 'Sent to vendor', done: saved('sent') },
+      { id: 'claim', label: 'Warranty claim', done: CLAIM_DONE.includes(track.claim?.status) },
+      { id: 'from_vendor', label: 'Received from vendor', done: saved('from_vendor') },
+    );
+  } else if (warranty === false) {
+    steps.push(
+      { id: 'collected', label: 'Brought to warehouse', done: saved('collected') },
+      { id: 'repair', label: 'Repair work', done: saved('repair') },
+    );
+  } else {
+    steps.push({ id: 'collected', label: 'Collected from client', done: saved('collected') });
+  }
+  steps.push(
+    { id: 'delivered', label: 'Returned to client', done: saved('delivered') },
+    { id: 'resolve', label: 'Resolve ticket', done: ['Completed', 'Closed'].includes(service.status) },
+  );
+  return steps;
+}
+
 /** Steps for requests that are not on the repair supply path. Mirrors progress_of() on the server. */
 export function serviceSteps(service, data) {
   const first = intakeSteps(service, data);
@@ -120,6 +171,7 @@ function workflowSteps(service, data) {
   if (service.workflow === 'installation') {
     return installationSteps(service, doc);
   }
+  if (usesRepairTrack(service, doc)) return repairTrackSteps(service, doc);
   if (service.workflow === 'repair') {
     const entries = Array.isArray(doc.troubleshooting) ? doc.troubleshooting : [];
     return [
@@ -142,7 +194,11 @@ const STEP_TABS = {
     assign: 'overview', available: 'overview', vendor: 'overview', bom: 'overview', offer_revision: 'overview',
     follow_up: 'overview', received: 'overview', site: 'inspection', resolve: 'overview',
   },
-  repair: { assign: 'overview', diagnose: 'inspection', work: 'worklog', test: 'worklog', resolve: 'overview' },
+  repair: {
+    assign: 'overview', diagnose: 'inspection', work: 'worklog', test: 'worklog', resolve: 'overview',
+    warranty: 'overview', collected: 'overview', sent: 'overview', claim: 'overview', from_vendor: 'overview',
+    repair: 'overview', delivered: 'overview',
+  },
   amc: { assign: 'overview', work: 'inspection', resolve: 'overview' },
 };
 

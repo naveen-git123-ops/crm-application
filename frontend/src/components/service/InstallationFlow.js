@@ -37,7 +37,30 @@ function useSave(onSave) {
   return { busy, problems, run };
 }
 
-function Problems({ items }) {
+/** Clickable step chips: finished steps and the current one can be opened. */
+export function StepChips({ steps, currentIndex, active, onPick }) {
+  return (
+    <ol className="flex flex-wrap gap-1.5">
+      {steps.map((step, index) => {
+        const reachable = step.done || index <= currentIndex;
+        return (
+          <li key={step.id}>
+            <button
+              type="button"
+              disabled={!reachable}
+              onClick={() => onPick(step.id)}
+              className={cn(chip(step.done, step.id === active), reachable ? 'cursor-pointer' : 'cursor-default')}
+            >
+              {index + 1}. {step.label}
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function Problems({ items }) {
   if (!items.length) return null;
   return (
     <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">
@@ -46,7 +69,7 @@ function Problems({ items }) {
   );
 }
 
-function Choice({ selected, onSelect, disabled, title, hint }) {
+export function Choice({ selected, onSelect, disabled, title, hint }) {
   return (
     <button
       type="button"
@@ -207,7 +230,7 @@ function SitePanel({ data, openTab }) {
   );
 }
 
-function NoteCard({ icon, title, children }) {
+export function NoteCard({ icon, title, children }) {
   return (
     <StageCard icon={icon} title={title}>
       <p className="text-sm text-muted-foreground">{children}</p>
@@ -242,23 +265,7 @@ export function InstallationFlow({ ctx }) {
 
   return (
     <div className="space-y-4">
-      <ol className="flex flex-wrap gap-1.5">
-        {steps.map((step, index) => {
-          const reachable = step.done || index <= currentIndex;
-          return (
-            <li key={step.id}>
-              <button
-                type="button"
-                disabled={!reachable}
-                onClick={() => setPicked(step.id)}
-                className={cn(chip(step.done, step.id === active), reachable ? 'cursor-pointer' : 'cursor-default')}
-              >
-                {index + 1}. {step.label}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      <StepChips steps={steps} currentIndex={currentIndex} active={active} onPick={setPicked} />
 
       {active === 'assign' && (
         <NoteCard icon={UserCheck} title="Assign technician">

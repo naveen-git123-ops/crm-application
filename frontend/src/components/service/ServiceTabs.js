@@ -22,7 +22,8 @@ import {
   RepairOfferStep, RepairProductFields, RepairStockStep, RepairSupplySummary, RepairVendorStep,
   blankSupply, repairProductPath, repairSupplyErrors, supplyFromDoc, supplyPayload,
 } from '@/components/service/RepairSupply';
-import { RepairProgress, SideCard } from '@/components/service/RepairFlow';
+import { RepairProgress, SideCard, usesRepairTrack } from '@/components/service/RepairFlow';
+import { RepairTrackFlow } from '@/components/service/RepairTrackFlow';
 import { IntakeFlow } from '@/components/service/IntakeFlow';
 import { InstallationFlow } from '@/components/service/InstallationFlow';
 import { SectionForm, TroubleshootingForm } from '@/components/service/SectionForm';
@@ -268,6 +269,7 @@ function RepairJobCard({ ctx }) {
   const { detail } = ctx;
   const s = detail.service;
   if (s.workflow !== 'repair') return null;
+  if (usesRepairTrack(s, detail.data)) return <RepairTrackFlow ctx={ctx} />;
   const supply = supplyFromDoc(detail.data);
   const entries = detail.data?.troubleshooting || [];
   const work = detail.data?.work || {};

@@ -1704,6 +1704,29 @@ def update_section(db: Session, svc, section: str, value: Any, actor: Actor, cap
             svc.status = 'In Progress'
             add_history(db, svc.id, 'status_change', actor, from_status=old, to_status='In Progress',
                         reason='Product is available for the site visit')
+    if section == 'repair_track':
+        track = doc.get('repair_track') if isinstance(doc.get('repair_track'), dict) else {}
+
+        def _saved(key: str) -> bool:
+            return isinstance(track.get(key), dict) and bool(track[key].get('saved'))
+
+        claim = track.get('claim') if isinstance(track.get('claim'), dict) else {}
+        at_vendor = (track.get('in_warranty') is True and _saved('sent') and not _saved('from_vendor')
+                     and claim.get('status') != 'Rejected')
+        if at_vendor and svc.status in ('Assigned', 'Scheduled', 'In Progress', 'New'):
+            old = svc.status
+            svc.status = 'Waiting for Vendor'
+            add_history(db, svc.id, 'status_change', actor, from_status=old, to_status='Waiting for Vendor',
+                        reason='Product sent to the vendor for a warranty claim')
+        elif not at_vendor and svc.status == 'Waiting for Vendor':
+            svc.status = 'In Progress'
+            add_history(db, svc.id, 'status_change', actor, from_status='Waiting for Vendor', to_status='In Progress',
+                        reason='Product is back from the vendor' if _saved('from_vendor') else 'Warranty claim not going ahead')
+        elif svc.status in ('Assigned', 'Scheduled') and track.get('in_warranty') in (True, False):
+            old = svc.status
+            svc.status = 'In Progress'
+            add_history(db, svc.id, 'status_change', actor, from_status=old, to_status='In Progress',
+                        reason='Repair track started')
     if svc.status in ('Assigned', 'Scheduled') and section in ('execution', 'work', 'amc', 'troubleshooting', 'inspection'):
         if svc.assigned_employee_id or get_config(db).get('allow_unassigned'):
             old = svc.status
@@ -2544,6 +2567,8 @@ def progress_of(svc) -> Dict[str, Any]:
             steps.append(('Product received', bool(proc.get('product_received'))))
         steps += [('Site visit / installation', ex.get('status') == 'Completed' and com.get('status') == 'Successful'),
                   ('Resolve ticket', finished)]
+    elif rules.uses_repair_track(service_dict(svc), doc):
+        steps = first_steps + [(label, done) for _, label, done in rules.repair_track_steps(service_dict(svc), doc)]
     else:
         work = doc.get('work') if isinstance(doc.get('work'), dict) else {}
         steps = first_steps + [('Assign technician', bool(svc.assigned_employee_id)),

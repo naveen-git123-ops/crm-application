@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useRegisterPageHeader } from '@/contexts/PageHeaderContext';
 import { DETAIL_TABS, serviceApi, workflowsForServiceTypes } from '@/lib/serviceUtils';
 import { repairProductPath, supplyFromDoc } from '@/components/service/RepairSupply';
-import { ProgressSteps, repairProgress, serviceSteps, tabForStep } from '@/components/service/RepairFlow';
+import { ProgressSteps, repairProgress, serviceSteps, tabForStep, usesRepairTrack } from '@/components/service/RepairFlow';
 import { CreateServiceRequest } from '@/components/service/CreateServiceRequest';
 import { PriorityBadge, StatusBadge, useReasonPrompt } from '@/components/service/ServiceFields';
 import {
@@ -171,9 +171,11 @@ export function ServiceRequestDetail() {
   const repairPath = repairProductPath(workflowsForServiceTypes(s.service_types, meta), s.service_types);
   // Until the service is chosen there is no inspection or work to show, only the steps on the Overview.
   const intakePhase = !s.service_type;
-  const visibleTabs = repairPath || intakePhase
-    ? detail.tabs.filter((key) => ['overview', 'customer', 'files', 'history'].includes(key))
-    : detail.tabs;
+  // The warranty / warehouse track is tracked on the Overview, so the on-site inspection and work tabs are not needed.
+  const onTrack = !intakePhase && !repairPath && usesRepairTrack(s, detail.data);
+  let visibleTabs = detail.tabs;
+  if (repairPath || intakePhase) visibleTabs = detail.tabs.filter((key) => ['overview', 'customer', 'files', 'history'].includes(key));
+  else if (onTrack) visibleTabs = detail.tabs.filter((key) => !['inspection', 'worklog', 'vendor'].includes(key));
   const activeTab = visibleTabs.includes(tab) ? tab : 'overview';
   const Panel = TAB_COMPONENTS[activeTab];
 

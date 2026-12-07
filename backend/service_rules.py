@@ -52,7 +52,7 @@ WORKFLOW_BY_SERVICE_TYPE = {
 # Sections of the per-request JSON document each workflow may write to.
 SECTIONS_BY_WORKFLOW = {
     WF_INSTALL: ('inspection', 'execution', 'commissioning', 'procurement', 'comments', 'pipeline'),
-    WF_REPAIR: ('troubleshooting', 'work', 'final_test', 'comments', 'pipeline', 'supply'),
+    WF_REPAIR: ('troubleshooting', 'work', 'final_test', 'comments', 'pipeline', 'supply', 'repair_track'),
     WF_AMC: ('amc', 'comments'),
 }
 
@@ -733,6 +733,63 @@ def _has_technician(service: Dict[str, Any]) -> bool:
     return bool(_text(service, 'assigned_employee_id') or _text(service, 'assigned_name'))
 
 
+REPAIR_SUPPLY_TYPES = (ST_REPAIR_TROUBLE, 'Repair and Trouble shooting')
+CLAIM_STATUSES = ('Submitted', 'Under review', 'Approved', 'Repaired', 'Replaced', 'Rejected')
+CLAIM_DONE = ('Repaired', 'Replaced')
+
+
+def uses_repair_track(service: Dict[str, Any], data: Optional[Dict[str, Any]]) -> bool:
+    """Repair requests follow the warranty / warehouse track, unless they were already worked the on-site way."""
+    workflows = service.get('workflows') or ([service.get('workflow')] if service.get('workflow') else [])
+    if list(workflows) != [WF_REPAIR]:
+        return False
+    types = service.get('service_types') or [service.get('service_type')]
+    if any(item in REPAIR_SUPPLY_TYPES for item in types if item):
+        return False
+    doc = data if isinstance(data, dict) else {}
+    track = doc.get('repair_track') if isinstance(doc.get('repair_track'), dict) else {}
+    if track.get('in_warranty') in (True, False):
+        return True
+    return not any(doc.get(key) for key in ('troubleshooting', 'work', 'final_test'))
+
+
+def repair_track_steps(service: Dict[str, Any], data: Optional[Dict[str, Any]]) -> List[Any]:
+    """(id, label, done) for each step of the repair track. In warranty: client, vendor claim, back from vendor.
+    Not in warranty: brought to our warehouse and repaired. Both end with the product going back to the client."""
+    doc = data if isinstance(data, dict) else {}
+    track = doc.get('repair_track') if isinstance(doc.get('repair_track'), dict) else {}
+
+    def saved(key: str) -> bool:
+        part = track.get(key)
+        return isinstance(part, dict) and bool(part.get('saved'))
+
+    warranty = track.get('in_warranty')
+    steps: List[Any] = [
+        ('assign', 'Assign technician', _has_technician(service)),
+        ('warranty', 'In warranty?', warranty in (True, False)),
+    ]
+    if warranty is True:
+        claim = track.get('claim') if isinstance(track.get('claim'), dict) else {}
+        steps += [
+            ('collected', 'Collected from client', saved('collected')),
+            ('sent', 'Sent to vendor', saved('sent')),
+            ('claim', 'Warranty claim', claim.get('status') in CLAIM_DONE),
+            ('from_vendor', 'Received from vendor', saved('from_vendor')),
+        ]
+    elif warranty is False:
+        steps += [
+            ('collected', 'Brought to warehouse', saved('collected')),
+            ('repair', 'Repair work', saved('repair')),
+        ]
+    else:
+        steps.append(('collected', 'Collected from client', saved('collected')))
+    steps += [
+        ('delivered', 'Returned to client', saved('delivered')),
+        ('resolve', 'Resolve ticket', service.get('status') in ('Completed', 'Closed')),
+    ]
+    return steps
+
+
 def _vendor_blockers(ctx: Dict[str, Any]) -> List[str]:
     service = ctx.get('service') or {}
     if service.get('workflow') != WF_REPAIR:
@@ -819,7 +876,11 @@ def work_blockers(ctx: Dict[str, Any]) -> List[str]:
         if pending:
             out.append(f'Complete the mandatory commissioning checks ({len(pending)} item(s) pending)')
 
-    if WF_REPAIR in workflows:
+    if WF_REPAIR in workflows and uses_repair_track(service, data):
+        for step_id, label, done in repair_track_steps(service, data):
+            if not done and step_id not in ('assign', 'resolve'):
+                out.append(f'Complete the step "{label}"')
+    elif WF_REPAIR in workflows:
         entries = data.get('troubleshooting') or []
         if not entries:
             out.append('Record at least one troubleshooting / inspection entry')
