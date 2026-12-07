@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { INPUT_CLASS, serviceApi } from '@/lib/serviceUtils';
 import { cn } from '@/lib/utils';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { FieldGrid, FormField, ReadRow } from '@/components/service/ServiceFields';
 
 const REPAIR_PRODUCT_TYPES = ['Repair and Troubleshooting', 'Repair and Trouble shooting'];
@@ -198,20 +199,20 @@ export function RepairStockStep({ supply, quantity, onChange }) {
           <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-stock-item">
             Stock item <span className="text-rose-600">*</span>
           </label>
-          <select
+          <SearchableSelect
             id="svc-stock-item"
-            className={INPUT_CLASS}
             value={supply.stock_item_id}
-            onChange={(event) => pickItem(event.target.value)}
+            onChange={pickItem}
             disabled={loading}
-          >
-            <option value="">{loading ? 'Loading stock…' : 'Select item from stock'}</option>
-            {items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} — {Number(item.quantity || 0)} {item.unit || ''} available
-              </option>
-            ))}
-          </select>
+            placeholder={loading ? 'Loading stock…' : 'Select item from stock'}
+            searchPlaceholder="Search by name or item code…"
+            emptyText="No stock item matches."
+            options={items.map((item) => ({
+              value: item.id,
+              label: `${item.name} — ${Number(item.quantity || 0)} ${item.unit || ''} available`,
+              keywords: [item.item_code, item.alias, item.stock_group].filter(Boolean).join(' '),
+            }))}
+          />
           {supply.stock_item_id && (
             <p className="text-xs text-muted-foreground">
               {supply.stock_item_name}: {supply.available_qty ?? 0} available, {quantity || 0} needed.

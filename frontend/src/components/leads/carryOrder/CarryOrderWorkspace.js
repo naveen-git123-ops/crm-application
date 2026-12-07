@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -1128,6 +1129,25 @@ function ExcelGrid({
                           }}
                           onPaste={(e) => handlePaste(e, rowIdx, colIdx)}
                           className={`min-h-[44px] w-full resize-y border-0 bg-transparent px-2 py-1.5 text-sm leading-snug text-foreground outline-none focus:bg-indigo-50/70 focus:ring-1 focus:ring-inset focus:ring-indigo-400 disabled:text-muted-foreground ${alignClass}`}
+                        />
+                      ) : col.type === 'select' && col.searchable ? (
+                        <SearchableSelect
+                          data-cell={cellRef(rowIdx, colIdx)}
+                          aria-label={col.placeholder || col.label}
+                          disabled={cellReadOnly}
+                          value={row[col.key] ?? ''}
+                          options={col.selectOptions || []}
+                          placeholder={col.placeholder || 'Select'}
+                          searchPlaceholder={col.searchPlaceholder}
+                          emptyText={col.emptyText}
+                          onChange={(next) => {
+                            if (col.onCellChange) {
+                              applyHandler(col.onCellChange, row, next);
+                              return;
+                            }
+                            updateCell(row.id, col.key, next);
+                          }}
+                          triggerClassName="min-h-[36px] bg-transparent px-2 py-1.5 focus:bg-indigo-50/70 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-indigo-400"
                         />
                       ) : col.type === 'select' ? (
                         <select
@@ -2594,12 +2614,16 @@ function ModuleMaterialProduct({
       label: 'Item name',
       width: '26%',
       type: 'select',
+      searchable: true,
+      searchPlaceholder: 'Search by name or item code…',
+      emptyText: 'No stock item matches.',
       placeholder: stockLoading
         ? 'Loading stock…'
         : (stockItems.length ? 'Select item from stock' : 'No stock items found'),
       selectOptions: stockItems.map((item) => ({
         value: item.id,
         label: `${item.name} — ${Number(item.quantity || 0)} ${item.unit || ''} available`,
+        keywords: item.item_code || '',
       })),
       onCellChange: (rows, row, value) => applyStockPick(rows, row, value),
     },
