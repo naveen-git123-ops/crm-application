@@ -2222,6 +2222,7 @@ def mount_inventory_routes(api_router: APIRouter):
         stock_group: Optional[str] = None,
         warehouse_id: Optional[str] = None,
         status: Optional[str] = Query('active'),
+        availability: Optional[str] = Query('all'),
         page: int = 1,
         page_size: int = 25,
         current_user: UserModel = Depends(require_stock_management),
@@ -2243,6 +2244,15 @@ def mount_inventory_routes(api_router: APIRouter):
         if warehouse_id:
             ids = db.query(BalanceModel.stock_item_id).filter(BalanceModel.warehouse_id == warehouse_id)
             query = query.filter(StockItem.id.in_(ids))
+        # 'available' hides items with nothing on hand (in the chosen warehouse when one is picked).
+        if availability in ('available', 'out'):
+            if warehouse_id:
+                stocked = db.query(BalanceModel.stock_item_id).filter(
+                    BalanceModel.warehouse_id == warehouse_id, BalanceModel.on_hand > 0,
+                )
+                query = query.filter(StockItem.id.in_(stocked) if availability == 'available' else ~StockItem.id.in_(stocked))
+            else:
+                query = query.filter(StockItem.quantity > 0 if availability == 'available' else StockItem.quantity <= 0)
         total = query.count()
         page, page_size = _page(page, page_size)
         rows = query.order_by(StockItem.name.asc()).offset((page - 1) * page_size).limit(page_size).all()

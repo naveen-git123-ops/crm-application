@@ -23,6 +23,9 @@ import service_rules as rules
 
 logger = logging.getLogger(__name__)
 
+# Called as hook(db, service, actor) after a technician has been assigned and saved.
+ASSIGNMENT_HOOKS: List[Any] = []
+
 ServiceRequestModel = None
 ServiceProductModel = None
 ServiceAmcModel = None
@@ -1651,6 +1654,13 @@ def assign_technician(db: Session, svc, actor: Actor, caps: Dict[str, bool], *, 
         add_history(db, svc.id, 'status_change', actor, from_status=old, to_status='Assigned', reason='Technician assigned')
     db.commit()
     db.refresh(svc)
+    # Other parts of the app (the task list, Telegram) react to an assignment. A failure there must not undo it.
+    for hook in list(ASSIGNMENT_HOOKS):
+        try:
+            hook(db, svc, actor)
+        except Exception:
+            db.rollback()
+            logger.exception('Assignment hook failed for %s', svc.service_code)
     return svc
 
 

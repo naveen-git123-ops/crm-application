@@ -547,6 +547,8 @@ class TaskModel(Base):
     completion_notes = Column(String(1000), nullable=True)
     completion_percentage = Column(Integer, default=0)  # 0-100, percentage of completion
     completed_at = Column(DateTime, nullable=True)
+    # Set when the task was created for a service & maintenance ticket (opens that ticket from the task screen)
+    service_request_id = Column(String(36), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -1770,6 +1772,27 @@ def migrate_employees_telegram_chat_id():
 
 
 _safe_migrate(migrate_employees_telegram_chat_id)
+
+
+def migrate_tasks_service_request_id():
+    """Add tasks.service_request_id (links a task to its service ticket) if missing."""
+    from sqlalchemy import inspect
+    try:
+        existing_columns = [col['name'] for col in inspect(engine).get_columns('tasks')]
+        if 'service_request_id' not in existing_columns:
+            with engine.connect() as conn:
+                try:
+                    conn.execute(text('ALTER TABLE tasks ADD COLUMN service_request_id VARCHAR(36) NULL'))
+                    conn.commit()
+                    print('Added column service_request_id to tasks table')
+                except Exception as alter_err:
+                    print(f'Could not add column service_request_id: {alter_err}')
+                    conn.rollback()
+    except Exception as e:
+        print(f'Migration error for tasks service_request_id: {e}')
+
+
+_safe_migrate(migrate_tasks_service_request_id)
 def migrate_cgw_flow_metres_product_columns():
     """Add product_code/model_no to cgw_flow_metres and backfill from telemetric_system."""
     from sqlalchemy import text, inspect
@@ -2509,6 +2532,7 @@ class Task(BaseModel):
     completion_notes: Optional[str] = None
     completion_percentage: int = 0
     completed_at: Optional[datetime] = None
+    service_request_id: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: Optional[datetime] = None
 
@@ -4297,7 +4321,10 @@ def _format_task_assigned_telegram_message(task, assigned_by_name: str) -> str:
         # Telegram message limit is generous; keep a readable chunk of the description
         preview = desc if len(desc) <= 1500 else desc[:1497] + '...'
         lines.extend(['', 'Description:', preview])
-    lines.extend(['', 'Open Tasks in Resoline CRM to update progress.'])
+    if getattr(task, 'service_request_id', None):
+        lines.extend(['', 'Open Tasks in Resoline CRM and tap the task to go to the service ticket.'])
+    else:
+        lines.extend(['', 'Open Tasks in Resoline CRM to update progress.'])
     return '\n'.join(lines)
 
 
@@ -17192,6 +17219,77 @@ mount_inventory_routes(api_router)
 import service_maintenance  # noqa: E402
 from service_routes import mount_service_routes  # noqa: E402
 service_maintenance.setup(Base)  # svc_* tables are created by create_all below
+
+
+def create_task_for_service_assignment(db: Session, svc, actor) -> Optional[TaskModel]:
+    """Give the assigned technician a task for the ticket and tell them on Telegram.
+
+    The task keeps the ticket id, so the task screen can open that ticket. One open task
+    per ticket and technician: assigning the same person again only moves the due date.
+    """
+    employee_id = (svc.assigned_employee_id or '').strip()
+    if not employee_id:
+        return None
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def _valid_date(value):
+        try:
+            return value if value and datetime.strptime(value, '%Y-%m-%d') >= today else None
+        except (TypeError, ValueError):
+            return None
+
+    due_date = _valid_date(svc.planned_date) or _valid_date(svc.expected_visit_date) or today.strftime('%Y-%m-%d')
+
+    open_task = db.query(TaskModel).filter(
+        TaskModel.service_request_id == svc.id,
+        TaskModel.assigned_to_employee_id == employee_id,
+        TaskModel.status != 'Completed',
+    ).first()
+    if open_task:
+        if open_task.due_date != due_date:
+            open_task.due_date = due_date
+            db.commit()
+        return open_task
+
+    employee = db.query(EmployeeModel).filter(EmployeeModel.employee_id == employee_id).first()
+    max_task_num = db.query(func.max(cast(func.substr(TaskModel.task_id, 5), Integer))).scalar()
+    task_id = f'TASK{str((max_task_num or 0) + 1).zfill(5)}'
+
+    details = [
+        f'Service request {svc.service_code} ({svc.service_type or "type not set"})',
+        f'Customer: {svc.customer_name or "-"}' + (f', {svc.contact_person}' if svc.contact_person else ''),
+    ]
+    if svc.mobile:
+        details.append(f'Phone: {svc.mobile}')
+    site = ', '.join(part for part in (svc.site_address, svc.city) if part)
+    if site:
+        details.append(f'Site: {site}')
+    if svc.product_name:
+        details.append(f'Product: {svc.product_name}' + (f' {svc.product_model}' if svc.product_model else ''))
+    if svc.problem_description:
+        details.append(f'Problem: {svc.problem_description}')
+    title = f'Service {svc.service_code}: {svc.customer_name or svc.service_type or "service request"}'
+
+    task = TaskModel(
+        task_id=task_id,
+        title=title[:255],
+        description='\n'.join(details)[:1000],
+        assigned_to_employee_id=employee_id,
+        assigned_to_name=(employee.name if employee else None) or svc.assigned_name or employee_id,
+        created_by_employee_id=getattr(actor, 'employee_id', None),
+        created_by_name=getattr(actor, 'name', None),
+        due_date=due_date,
+        status='Pending',
+        service_request_id=svc.id,
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    _notify_task_assigned_telegram(db, task, getattr(actor, 'name', None) or 'Service coordinator')
+    return task
+
+
+service_maintenance.ASSIGNMENT_HOOKS.append(create_task_for_service_assignment)
 mount_service_routes(api_router)
 try:
     Base.metadata.create_all(bind=engine)

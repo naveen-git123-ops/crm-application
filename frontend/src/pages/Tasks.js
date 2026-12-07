@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/sheet';
 import { useRegisterPageHeader } from '@/contexts/PageHeaderContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { formatISTDate, formatISTDateTime } from '@/utils/date';
 import {
@@ -422,7 +423,13 @@ const TaskDetailsSheet = ({ task, open, onClose, onChanged, user, employees }) =
 
 export const Tasks = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const canSeeAll = isAdminOrManagerUser(user);
+  // A task created from a service ticket opens that ticket; other tasks open the details panel.
+  const openTask = (task) => {
+    if (task.service_request_id) navigate(`/service-maintenance/${task.service_request_id}`);
+    else setSelected(task);
+  };
   const [tasks, setTasks] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -674,7 +681,7 @@ export const Tasks = () => {
                     <tr
                       key={task.id}
                       className="cursor-pointer border-b border-border hover:bg-muted/80"
-                      onClick={() => setSelected(task)}
+                      onClick={() => openTask(task)}
                     >
                       <td className="px-4 py-3">
                         <p className="font-medium text-foreground">{task.title}</p>
@@ -698,6 +705,11 @@ export const Tasks = () => {
                       <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         {canAct && task.status !== 'Completed' ? (
                           <div className="inline-flex gap-1">
+                            {task.service_request_id ? (
+                              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openTask(task)}>
+                                Open ticket
+                              </Button>
+                            ) : null}
                             {task.status !== 'In Progress' ? (
                               <Button size="sm" variant="outline" className="h-7 text-xs" onClick={(e) => quickStatus(task, 'In Progress', e)}>
                                 Start
@@ -707,6 +719,10 @@ export const Tasks = () => {
                               Done
                             </Button>
                           </div>
+                        ) : task.service_request_id ? (
+                          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openTask(task)}>
+                            Open ticket
+                          </Button>
                         ) : (
                           <span className="text-xs text-muted-foreground">View</span>
                         )}

@@ -28,6 +28,7 @@ export default function ProductsPage() {
   const [group, setGroup] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [status, setStatus] = useState('active');
+  const [availability, setAvailability] = useState('available');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -42,7 +43,7 @@ export default function ProductsPage() {
     try {
       const { data } = await inventoryApi.get('/products', {
         q: q || undefined, stock_group: group || undefined, warehouse_id: warehouseId || undefined,
-        status, page, page_size: 25,
+        status, availability, page, page_size: 25,
       });
       setRows(data.items || []);
       setTotal(data.total || 0);
@@ -62,7 +63,7 @@ export default function ProductsPage() {
   useEffect(() => {
     const timer = setTimeout(load, 250);
     return () => clearTimeout(timer);
-  }, [q, group, warehouseId, status, page]);
+  }, [q, group, warehouseId, status, availability, page]);
 
   const set = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
@@ -91,6 +92,7 @@ export default function ProductsPage() {
       toast.success('Product added');
       setOpen(false);
       setForm(emptyForm());
+      if (Number(form.opening_qty || 0) <= 0) setAvailability('all');
       setPage(1);
       load();
     } catch (err) {
@@ -152,7 +154,7 @@ export default function ProductsPage() {
         <Button onClick={() => setOpen(true)} disabled={deleting || importing}>Add product</Button>
       </div>
       <Card className="p-4 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           <input className={inputClass} value={q} onChange={(e) => { setPage(1); setQ(e.target.value); }} placeholder="Search name, SKU, barcode" aria-label="Search products" />
           <select className={inputClass} value={group} onChange={(e) => { setPage(1); setGroup(e.target.value); }} aria-label="Stock group">
             <option value="">All groups</option>
@@ -162,13 +164,18 @@ export default function ProductsPage() {
             <option value="">All warehouses</option>
             {warehouses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
+          <select className={inputClass} value={availability} onChange={(e) => { setPage(1); setAvailability(e.target.value); }} aria-label="Availability">
+            <option value="available">Available only</option>
+            <option value="out">Out of stock</option>
+            <option value="all">All items</option>
+          </select>
           <select className={inputClass} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }} aria-label="Status">
             <option value="active">Active</option>
             <option value="archived">Archived</option>
             <option value="all">All</option>
           </select>
         </div>
-        {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No products yet" detail="Add a product to start the stock ledger." /> : (
+        {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title={availability === 'available' ? 'No available items' : 'No products yet'} detail={availability === 'available' ? 'Nothing is in stock for these filters. Choose "All items" to see out-of-stock products too.' : 'Add a product to start the stock ledger.'} /> : (
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="min-w-full text-sm">
               <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">

@@ -1379,3 +1379,20 @@ def test_configured_mandatory_evidence_blocks_completion(db):
     assert 'Final Site Condition' in ' '.join(exc.value.detail)
     add_evidence(db, svc, 'Final Site Condition')
     sm.submit_report(db, svc, TECH_USER, TECH)
+
+
+def test_assignment_hooks_run_after_assigning_and_cannot_undo_it(db, monkeypatch):
+    seen = []
+
+    def good(session, service, actor):
+        seen.append((service.service_code, service.assigned_employee_id, actor.name))
+
+    def broken(session, service, actor):
+        raise RuntimeError('task list is down')
+
+    monkeypatch.setattr(sm, 'ASSIGNMENT_HOOKS', [broken, good])
+    svc = new_install(db)
+    assign(db, svc)
+    assert seen == [(svc.service_code, TECHNICIAN['employee_id'], COORD_USER.name)]
+    assert svc.assigned_employee_id == TECHNICIAN['employee_id']
+    assert svc.status == 'Assigned'
