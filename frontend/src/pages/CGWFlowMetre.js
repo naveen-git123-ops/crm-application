@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -3514,7 +3515,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
     if (!isViewScreen || !hasCgwAccess) return null;
     return (
       <>
-        <select
+        <SearchSelect
           value={nocValidUptoFilter}
           onChange={(e) => setNocValidUptoFilter(e.target.value)}
           className={cn(
@@ -3531,8 +3532,8 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
               {opt.label}
             </option>
           ))}
-        </select>
-        <select
+        </SearchSelect>
+        <SearchSelect
           value={telemValidToFilter}
           onChange={(e) => setTelemValidToFilter(e.target.value)}
           className={cn(
@@ -3549,7 +3550,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
               {opt.label}
             </option>
           ))}
-        </select>
+        </SearchSelect>
         <div className="relative">
           <Button
             type="button"
@@ -3588,7 +3589,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                 </Button>
               </div>
               <div className="space-y-2">
-                <select
+                <SearchSelect
                   value={selectedFilterField}
                   onChange={(e) => setSelectedFilterField(e.target.value)}
                   aria-label="Column to filter"
@@ -3603,7 +3604,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                       ))}
                     </optgroup>
                   ))}
-                </select>
+                </SearchSelect>
                 <Input
                   value={selectedFilterValue}
                   onChange={(e) => setSelectedFilterValue(e.target.value)}
@@ -3776,7 +3777,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                         Select Customer <span className="text-destructive" aria-hidden="true">*</span>
                         <span className="sr-only">(required)</span>
                       </Label>
-                      <select
+                      <SearchSelect
                         id="customer_id"
                         value={formData.customer_id}
                         onChange={handleCustomerChange}
@@ -3790,7 +3791,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                             {customer.company_name}
                           </option>
                         ))}
-                      </select>
+                      </SearchSelect>
                       <p id="customer_id_hint" className="text-xs text-muted-foreground">
                         Choosing a customer pre-fills the contact details below. You can still edit them.
                       </p>
@@ -3818,7 +3819,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="cgw_status" className="text-sm font-medium text-foreground">Status</Label>
-                        <select
+                        <SearchSelect
                           id="cgw_status"
                           value={formData.status}
                           onChange={(e) => setFormData({ ...formData, status: e.target.value })}
@@ -3828,7 +3829,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                           <option value="Inactive">Inactive</option>
                           <option value="Maintenance">Maintenance</option>
                           <option value="Draft">Draft</option>
-                        </select>
+                        </SearchSelect>
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="cgw_renewal_date" className="text-sm font-medium text-foreground">NOC Renewal date</Label>
@@ -3998,7 +3999,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="cgwflowmetre-field-10" className="text-sm font-medium text-foreground">Project status</Label>
-                        <select id="cgwflowmetre-field-10"
+                        <SearchSelect id="cgwflowmetre-field-10"
                           value={addNocForm.project_status}
                           onChange={(e) => setAddNocForm((p) => ({ ...p, project_status: e.target.value }))}
                           className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -4006,11 +4007,11 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                           <option value="">Select status</option>
                           <option value="existing_ground_water">Existing ground water</option>
                           <option value="new_ground_water">New ground water</option>
-                        </select>
+                        </SearchSelect>
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="cgwflowmetre-field-11" className="text-sm font-medium text-foreground">NOC type</Label>
-                        <select id="cgwflowmetre-field-11"
+                        <SearchSelect id="cgwflowmetre-field-11"
                           value={addNocForm.noc_type}
                           onChange={(e) => setAddNocForm((p) => ({ ...p, noc_type: e.target.value }))}
                           className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -4018,7 +4019,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                           <option value="">Select type</option>
                           <option value="new">New</option>
                           <option value="renewal">Renewal</option>
-                        </select>
+                        </SearchSelect>
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="cgwflowmetre-field-12" className="text-sm font-medium text-foreground">Valid from</Label>
@@ -4055,7 +4056,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                         </div>
                         <div className="space-y-2">
                           <Label htmlFor="cgwflowmetre-field-18" className="text-sm font-medium text-foreground">Flowmeter applicable or not</Label>
-                          <select id="cgwflowmetre-field-18"
+                          <SearchSelect id="cgwflowmetre-field-18"
                             value={addNocForm.flowmeter_applicable}
                             onChange={(e) => {
                               const v = e.target.value;
@@ -4070,7 +4071,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                             <option value="">Select</option>
                             <option value="yes">Yes</option>
                             <option value="no">No</option>
-                          </select>
+                          </SearchSelect>
                         </div>
                         {addNocForm.flowmeter_applicable === 'yes' && (
                           <div className="space-y-2">
@@ -4080,7 +4081,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                         )}
                         <div className="space-y-2">
                           <Label htmlFor="cgwflowmetre-field-20" className="text-sm font-medium text-foreground">Piezometer applicable or not</Label>
-                          <select id="cgwflowmetre-field-20"
+                          <SearchSelect id="cgwflowmetre-field-20"
                             value={addNocForm.piezometer_applicable}
                             onChange={(e) => {
                               const v = e.target.value;
@@ -4095,7 +4096,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                             <option value="">Select</option>
                             <option value="yes">Yes</option>
                             <option value="no">No</option>
-                          </select>
+                          </SearchSelect>
                         </div>
                         {addNocForm.piezometer_applicable === 'yes' && (
                           <div className="space-y-2">
@@ -4251,7 +4252,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
 
                                   <div className="space-y-2">
                                     <Label className="text-sm font-medium text-foreground">Applicable telemetry system?</Label>
-                                    <select
+                                    <SearchSelect
                                       value={row.telemetry_applicable}
                                       onChange={(e) => patchRow({ telemetry_applicable: e.target.value })}
                                       className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -4259,7 +4260,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                       <option value="">Select</option>
                                       <option value="yes">Yes</option>
                                       <option value="no">No</option>
-                                    </select>
+                                    </SearchSelect>
                                   </div>
 
                                   {row.telemetry_applicable === 'yes' ? (
@@ -4268,7 +4269,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div className="space-y-2">
                                           <Label className="text-sm font-medium text-foreground">Telemetry company</Label>
-                                          <select
+                                          <SearchSelect
                                             value={row.telemetry_company}
                                             onChange={(e) => patchRow({ telemetry_company: e.target.value })}
                                             className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -4277,7 +4278,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                             <option value="frinso">FRINSO</option>
                                             <option value="ubiqedge">UBIQEDGE</option>
                                             <option value="other">Other</option>
-                                          </select>
+                                          </SearchSelect>
                                         </div>
                                         {row.telemetry_company === 'other' ? (
                                           <div className="space-y-2">
@@ -4291,7 +4292,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                         ) : null}
                                         <div className="space-y-2 sm:col-span-2">
                                           <Label className="text-sm font-medium text-foreground">Telemetry communication via</Label>
-                                          <select
+                                          <SearchSelect
                                             value={row.telemetry_communication_via}
                                             onChange={(e) => patchRow({ telemetry_communication_via: e.target.value })}
                                             className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 max-w-md"
@@ -4300,7 +4301,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                             <option value="sim">SIM</option>
                                             <option value="wifi">Wi-Fi</option>
                                             <option value="ethernet">Ethernet</option>
-                                          </select>
+                                          </SearchSelect>
                                         </div>
                                       </div>
 
@@ -4310,7 +4311,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             <div className="space-y-2">
                                               <Label className="text-sm font-medium text-foreground">SIM provider</Label>
-                                              <select
+                                              <SearchSelect
                                                 value={row.telemetry_sim_provider}
                                                 onChange={(e) => patchRow({ telemetry_sim_provider: e.target.value })}
                                                 className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -4321,7 +4322,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                                 <option value="bsnl">BSNL</option>
                                                 <option value="vodafone">Vodafone</option>
                                                 <option value="other">Other</option>
-                                              </select>
+                                              </SearchSelect>
                                             </div>
                                             {row.telemetry_sim_provider === 'other' ? (
                                               <div className="space-y-2">
@@ -4482,7 +4483,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
 
                                       <div className="space-y-2">
                                         <Label className="text-sm font-medium text-foreground">Telemetry uploaded in previous year?</Label>
-                                        <select
+                                        <SearchSelect
                                           value={row.telemetry_uploaded_previous_year}
                                           onChange={(e) => patchRow({ telemetry_uploaded_previous_year: e.target.value })}
                                           className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 max-w-md"
@@ -4490,14 +4491,14 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                           <option value="">Select</option>
                                           <option value="yes">Yes</option>
                                           <option value="no">No</option>
-                                        </select>
+                                        </SearchSelect>
                                       </div>
 
                                       {row.telemetry_uploaded_previous_year === 'yes' ? (
                                         <div className="rounded-md border border-border bg-white p-3 space-y-3">
                                           <div className="space-y-2">
                                             <Label className="text-sm font-medium text-foreground">Prior telemetry serial number</Label>
-                                            <select
+                                            <SearchSelect
                                               value={row.telemetry_previous_serial_pick}
                                               onChange={(e) => patchRow({ telemetry_previous_serial_pick: e.target.value })}
                                               className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -4509,7 +4510,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                                 </option>
                                               ))}
                                               <option value="__manual__">Other (enter manually)</option>
-                                            </select>
+                                            </SearchSelect>
                                           </div>
                                           {row.telemetry_previous_serial_pick === '__manual__' ? (
                                             <div className="space-y-2">
@@ -4524,7 +4525,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
 
                                           <div className="space-y-2">
                                             <Label className="text-sm font-medium text-foreground">Old telemetry data available?</Label>
-                                            <select
+                                            <SearchSelect
                                               value={row.telemetry_previous_data_available}
                                               onChange={(e) => patchRow({ telemetry_previous_data_available: e.target.value })}
                                               className="w-full border border-input bg-card rounded-lg px-3 h-11 text-sm focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 max-w-md"
@@ -4532,7 +4533,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                                               <option value="">Select</option>
                                               <option value="yes">Yes</option>
                                               <option value="no">No</option>
-                                            </select>
+                                            </SearchSelect>
                                           </div>
 
                                           {row.telemetry_previous_data_available === 'yes' ? (
@@ -5427,7 +5428,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
               <span className="font-medium text-foreground tabular-nums">{totalGroups}</span>
             </div>
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:flex sm:flex-wrap" role="navigation" aria-label="Pagination">
-              <select
+              <SearchSelect
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
                 aria-label="Rows per page"
@@ -5436,7 +5437,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                 {PAGE_SIZE_OPTIONS.map((size) => (
                   <option key={size} value={size}>{size} / page</option>
                 ))}
-              </select>
+              </SearchSelect>
               <Button
                 type="button"
                 variant="outline"
@@ -5909,7 +5910,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cgwflowmetre-field-31" className="text-xs font-medium text-foreground">Project status</Label>
-                <select id="cgwflowmetre-field-31"
+                <SearchSelect id="cgwflowmetre-field-31"
                   value={nocForm.project_status}
                   onChange={(e) => setNocForm((p) => ({ ...p, project_status: e.target.value }))}
                   disabled={nocReadOnly || !nocSideFieldsEditable}
@@ -5918,11 +5919,11 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                   <option value="">—</option>
                   <option value="existing_ground_water">Existing ground water</option>
                   <option value="new_ground_water">New ground water</option>
-                </select>
+                </SearchSelect>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cgwflowmetre-field-32" className="text-xs font-medium text-foreground">NOC type</Label>
-                <select id="cgwflowmetre-field-32"
+                <SearchSelect id="cgwflowmetre-field-32"
                   value={nocForm.noc_type}
                   onChange={(e) => setNocForm((p) => ({ ...p, noc_type: e.target.value }))}
                   disabled={nocReadOnly || !nocSideFieldsEditable}
@@ -5931,7 +5932,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                   <option value="">—</option>
                   <option value="new">New</option>
                   <option value="renewal">Renewal</option>
-                </select>
+                </SearchSelect>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cgwflowmetre-field-33" className="text-xs font-medium text-foreground">M3 per day</Label>
@@ -5973,7 +5974,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                 <p className="text-xs font-semibold text-foreground">Dewatering / structure</p>
                 <div className="space-y-1.5">
                   <Label htmlFor="cgwflowmetre-field-37" className="text-xs font-medium text-foreground">Flowmeter applicable</Label>
-                  <select id="cgwflowmetre-field-37"
+                  <SearchSelect id="cgwflowmetre-field-37"
                     value={nocForm.flowmeter_applicable}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -5989,7 +5990,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                     <option value="">—</option>
                     <option value="yes">Yes</option>
                     <option value="no">No</option>
-                  </select>
+                  </SearchSelect>
                 </div>
                 {nocForm.flowmeter_applicable === 'yes' && (
                   <div className="space-y-1.5">
@@ -6004,7 +6005,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                 )}
                 <div className="space-y-1.5">
                   <Label htmlFor="cgwflowmetre-field-39" className="text-xs font-medium text-foreground">Piezometer applicable</Label>
-                  <select id="cgwflowmetre-field-39"
+                  <SearchSelect id="cgwflowmetre-field-39"
                     value={nocForm.piezometer_applicable}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -6020,7 +6021,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                     <option value="">—</option>
                     <option value="yes">Yes</option>
                     <option value="no">No</option>
-                  </select>
+                  </SearchSelect>
                 </div>
                 {nocForm.piezometer_applicable === 'yes' && (
                   <div className="space-y-1.5">

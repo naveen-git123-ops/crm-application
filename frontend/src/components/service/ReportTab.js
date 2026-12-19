@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Download, Printer, Save, Send } from 'lucide-react';
@@ -214,10 +215,10 @@ export function ReportTab({ ctx }) {
             <FormField field={{ key: 'ack-date', label: 'Date', type: 'date' }} disabled={!editable} value={ack.date} onChange={setAck('date')} />
             <div className="space-y-1">
               <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-ack-method">Method</label>
-              <select id="svc-ack-method" className={INPUT_CLASS} disabled={!editable} value={ack.method} onChange={(e) => setAck('method')(e.target.value)}>
+              <SearchSelect id="svc-ack-method" className={INPUT_CLASS} disabled={!editable} value={ack.method} onChange={(e) => setAck('method')(e.target.value)}>
                 <option value="">Select…</option>
                 {ACK_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
+              </SearchSelect>
             </div>
             <FormField field={{ key: 'ack-notes', label: 'Notes', type: 'text' }} disabled={!editable} value={ack.notes} onChange={setAck('notes')} />
           </FieldGrid>

@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState } from 'react';
 import { ClipboardCheck, PackageCheck, PackageOpen, ShieldCheck, ShieldQuestion, Truck, UserCheck, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -62,10 +63,10 @@ function StepForm({
               <label className="text-xs font-medium text-muted-foreground" htmlFor={`rt-${field.key}`}>
                 {field.label}{field.required && <span className="text-rose-600"> *</span>}
               </label>
-              <select id={`rt-${field.key}`} className={INPUT_CLASS} value={form[field.key]} onChange={(event) => set(field.key)(event.target.value)}>
+              <SearchSelect id={`rt-${field.key}`} className={INPUT_CLASS} value={form[field.key]} onChange={(event) => set(field.key)(event.target.value)}>
                 <option value="">Select vendor…</option>
                 {vendors.map((item) => <option key={item.id} value={item.id}>{item.company_name}</option>)}
-              </select>
+              </SearchSelect>
             </div>
           ) : (
             <FormField
@@ -165,9 +166,9 @@ function ClaimPanel({ track, canWork, onSave }) {
       <FieldGrid>
         <div className="space-y-1">
           <label className="text-xs font-medium text-muted-foreground" htmlFor="rt-claim-status">Claim status</label>
-          <select id="rt-claim-status" className={INPUT_CLASS} value={form.status} disabled={!canWork} onChange={(event) => set('status')(event.target.value)}>
+          <SearchSelect id="rt-claim-status" className={INPUT_CLASS} value={form.status} disabled={!canWork} onChange={(event) => set('status')(event.target.value)}>
             {CLAIM_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          </SearchSelect>
         </div>
         <FormField field={{ key: 'rt-claim-date', label: 'Date', type: 'date', required: true }} value={form.date} onChange={set('date')} disabled={!canWork} />
         <FormField field={{ key: 'rt-claim-notes', label: 'What the vendor said', type: 'textarea', wide: true }} value={form.notes} onChange={set('notes')} disabled={!canWork} />

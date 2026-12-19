@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -294,7 +295,7 @@ const TaskDetailsSheet = ({ task, open, onClose, onChanged, user, employees }) =
                 </div>
                 <div>
                   <Label htmlFor="tasks-field-4" className="text-xs font-medium text-foreground">Assign to</Label>
-                  <select id="tasks-field-4"
+                  <SearchSelect id="tasks-field-4"
                     className="mt-1 h-9 w-full rounded-md border border-input bg-white px-2 text-sm"
                     value={editForm.assigned_to_employee_id}
                     onChange={(e) => setEditForm((p) => ({ ...p, assigned_to_employee_id: e.target.value }))}
@@ -302,7 +303,7 @@ const TaskDetailsSheet = ({ task, open, onClose, onChanged, user, employees }) =
                     {employees.map((emp) => (
                       <option key={emp.id} value={emp.employee_id}>{emp.name}</option>
                     ))}
-                  </select>
+                  </SearchSelect>
                 </div>
               </div>
               <div className="flex gap-2">
@@ -632,7 +633,7 @@ export const Tasks = () => {
             ))}
           </div>
           {canSeeAll && scope === 'all' ? (
-            <select
+            <SearchSelect
               value={assigneeFilter}
               onChange={(e) => setAssigneeFilter(e.target.value)}
               className="h-9 rounded-lg border border-input bg-card px-2 text-sm"
@@ -641,7 +642,7 @@ export const Tasks = () => {
               {employees.map((emp) => (
                 <option key={emp.id} value={emp.employee_id}>{emp.name}</option>
               ))}
-            </select>
+            </SearchSelect>
           ) : null}
           <div className="relative min-w-[180px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -758,7 +759,7 @@ export const Tasks = () => {
             </div>
             <div>
               <Label htmlFor="tasks-field-7" className="text-sm font-medium text-foreground">Assign to</Label>
-              <select id="tasks-field-7"
+              <SearchSelect id="tasks-field-7"
                 className="mt-1.5 h-10 w-full rounded-md border border-input bg-white px-3 text-sm"
                 value={form.assigned_to_employee_id}
                 onChange={(e) => setForm((p) => ({ ...p, assigned_to_employee_id: e.target.value }))}
@@ -768,7 +769,7 @@ export const Tasks = () => {
                 {employees.filter((e) => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
                   <option key={emp.id} value={emp.employee_id}>{emp.name}</option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

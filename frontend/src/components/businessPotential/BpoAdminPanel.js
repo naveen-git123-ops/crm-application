@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -81,14 +82,14 @@ export function BpoAdminPanel() {
           </div>
           <div className="md:col-span-2">
             <Label htmlFor="bpoadminpanel-field-2">BPO person</Label>
-            <select id="bpoadminpanel-field-2" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-input bg-white px-3 text-sm">
+            <SearchSelect id="bpoadminpanel-field-2" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-input bg-white px-3 text-sm">
               <option value="">Select employee</option>
               {employees.map((emp) => (
                 <option key={emp.employee_id || emp.id} value={emp.employee_id}>
                   {emp.name} ({emp.employee_id})
                 </option>
               ))}
-            </select>
+            </SearchSelect>
           </div>
           <div>
             <Label htmlFor="bpoadminpanel-field-3">Calls today</Label>

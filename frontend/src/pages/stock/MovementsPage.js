@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -57,7 +58,7 @@ export default function MovementsPage() {
     <Card className="p-4 space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <input className={inputClass} value={q} onChange={(e) => { setPage(1); setQ(e.target.value); }} placeholder="Search product, SKU, or number" aria-label="Search ledger" />
-        <select className={inputClass} value={movementType} onChange={(e) => { setPage(1); setMovementType(e.target.value); }} aria-label="Movement type">
+        <SearchSelect className={inputClass} value={movementType} onChange={(e) => { setPage(1); setMovementType(e.target.value); }} aria-label="Movement type">
           <option value="">All types</option>
           <option value="opening_balance">Opening balance</option>
           <option value="purchase_receipt">Purchase receipt</option>
@@ -66,7 +67,7 @@ export default function MovementsPage() {
           <option value="transfer_dispatch">Transfer dispatch</option>
           <option value="transfer_receipt">Transfer receipt</option>
           <option value="reversal">Reversal</option>
-        </select>
+        </SearchSelect>
       </div>
       {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No ledger entries" detail="Receipts, transfers, and adjustments appear here." /> : (
         <div className="overflow-x-auto rounded-lg border border-border">

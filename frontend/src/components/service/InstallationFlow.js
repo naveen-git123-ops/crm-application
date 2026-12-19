@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState } from 'react';
 import { ClipboardCheck, PackageCheck, Truck, UserCheck, Warehouse, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -151,10 +152,10 @@ function VendorPanel({ proc, vendors, canWork, done, onSave }) {
         <div className="space-y-3">
           <div className="space-y-1">
             <label className="text-xs font-medium text-muted-foreground" htmlFor="inst-vendor">Vendor <span className="text-rose-600">*</span></label>
-            <select id="inst-vendor" className={INPUT_CLASS} value={form.vendor_id} onChange={(event) => set('vendor_id')(event.target.value)}>
+            <SearchSelect id="inst-vendor" className={INPUT_CLASS} value={form.vendor_id} onChange={(event) => set('vendor_id')(event.target.value)}>
               <option value="">Select vendor…</option>
               {vendors.map((item) => <option key={item.id} value={item.id}>{item.company_name}</option>)}
-            </select>
+            </SearchSelect>
           </div>
           <FieldGrid>
             <FormField field={{ key: 'inst-price', label: 'Vendor price', type: 'number', required: true }} value={form.quote_amount} onChange={set('quote_amount')} />

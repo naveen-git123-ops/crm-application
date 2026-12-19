@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -1541,7 +1542,7 @@ export const Attendance = () => {
               {canManageAttendanceGrid && departmentOptions.length > 0 && (
                 <div className="relative sm:w-56">
                   <Filter className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <select
+                  <SearchSelect
                     value={gridDepartmentFilter}
                     onChange={(e) => setGridDepartmentFilter(e.target.value)}
                     className="h-11 w-full appearance-none rounded-lg border border-input bg-card pl-10 pr-8 text-sm font-medium text-foreground shadow-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/20"
@@ -1552,7 +1553,7 @@ export const Attendance = () => {
                         {d}
                       </option>
                     ))}
-                  </select>
+                  </SearchSelect>
                 </div>
               )}
             </div>
@@ -1917,7 +1918,7 @@ export const Attendance = () => {
           <div className="space-y-4 max-w-md">
             <div>
               <label htmlFor="attendance-field-1" className="block text-sm font-medium text-foreground mb-2">Select Employee*</label>
-              <select id="attendance-field-1"
+              <SearchSelect id="attendance-field-1"
                 value={regularizeEmployee}
                 onChange={(e) => setRegularizeEmployee(e.target.value)}
                 className="flex h-10 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm text-foreground"
@@ -1928,7 +1929,7 @@ export const Attendance = () => {
                     {emp.name} ({emp.employee_id})
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
 
             <div>
@@ -1943,14 +1944,14 @@ export const Attendance = () => {
 
             <div>
               <label htmlFor="attendance-field-3" className="block text-sm font-medium text-foreground mb-2">Action*</label>
-              <select id="attendance-field-3"
+              <SearchSelect id="attendance-field-3"
                 value={regularizeAction}
                 onChange={(e) => setRegularizeAction(e.target.value)}
                 className="flex h-10 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm text-foreground"
               >
                 <option value="present">Mark Present</option>
                 <option value="absent">Mark Absent</option>
-              </select>
+              </SearchSelect>
             </div>
 
             <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm">
@@ -2013,7 +2014,7 @@ export const Attendance = () => {
           {canSelectPunchEmployee && (
             <div className="mb-6">
               <label htmlFor="attendance-field-4" className="block text-sm font-medium text-foreground mb-2">Select Employee</label>
-              <select id="attendance-field-4"
+              <SearchSelect id="attendance-field-4"
                 data-testid="employee-select"
                 value={selectedEmployee}
                 onChange={(e) => setSelectedEmployee(e.target.value)}
@@ -2025,7 +2026,7 @@ export const Attendance = () => {
                     {emp.name} ({emp.employee_id})
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
           )}
 
@@ -2180,7 +2181,7 @@ export const Attendance = () => {
               ))}
             </div>
             <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row sm:items-center">
-              <select
+              <SearchSelect
                 value={tourEmployeeFilter}
                 onChange={(e) => setTourEmployeeFilter(e.target.value)}
                 className="h-11 w-full rounded-lg border border-input bg-white px-3 text-sm text-foreground sm:h-9 sm:w-auto sm:min-w-[220px]"
@@ -2189,7 +2190,7 @@ export const Attendance = () => {
                 {Array.from(new Set((tourPending || []).map((r) => r.employee_name).filter(Boolean))).sort().map((name) => (
                   <option key={name} value={name}>{name}</option>
                 ))}
-              </select>
+              </SearchSelect>
               {tourStatusFilter === 'Pending' && (
                 <Button
                   size="sm"
@@ -2328,7 +2329,7 @@ export const Attendance = () => {
             </div>
             <div className="sm:ml-auto">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <select
+                <SearchSelect
                   value={latePunchInEmployeeFilter}
                   onChange={(e) => setLatePunchInEmployeeFilter(e.target.value)}
                   className="h-11 w-full rounded-lg border border-input bg-white px-3 text-sm text-foreground sm:h-9 sm:w-auto sm:min-w-[220px]"
@@ -2337,7 +2338,7 @@ export const Attendance = () => {
                   {Array.from(new Set((latePunchInRequests || []).map((r) => r.employee_name).filter(Boolean))).sort().map((name) => (
                     <option key={name} value={name}>{name}</option>
                   ))}
-                </select>
+                </SearchSelect>
                 {latePunchInStatusFilter === 'Pending' && (
                   <Button
                     size="sm"
@@ -2482,7 +2483,7 @@ export const Attendance = () => {
             </div>
             <div className="sm:ml-auto">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <select
+                <SearchSelect
                   value={latePunchOutEmployeeFilter}
                   onChange={(e) => setLatePunchOutEmployeeFilter(e.target.value)}
                   className="h-11 w-full rounded-lg border border-input bg-white px-3 text-sm text-foreground sm:h-9 sm:w-auto sm:min-w-[220px]"
@@ -2491,7 +2492,7 @@ export const Attendance = () => {
                   {Array.from(new Set((latePunchOutRequests || []).map((r) => r.employee_name).filter(Boolean))).sort().map((name) => (
                     <option key={name} value={name}>{name}</option>
                   ))}
-                </select>
+                </SearchSelect>
                 {latePunchOutStatusFilter === 'Pending' && (
                   <Button
                     size="sm"
@@ -2763,7 +2764,7 @@ export const Attendance = () => {
             </div>
             <div>
               <label htmlFor="attendance-field-7" className="block text-xs text-muted-foreground mb-1">Employee</label>
-              <select id="attendance-field-7"
+              <SearchSelect id="attendance-field-7"
                 value={selectedEmployee}
                 onChange={(e) => setSelectedEmployee(e.target.value)}
                 className="h-11 w-full rounded-lg border border-input bg-white px-3 text-sm text-foreground sm:h-10 sm:w-auto sm:min-w-[180px]"
@@ -2772,7 +2773,7 @@ export const Attendance = () => {
                 {employees.map((emp) => (
                   <option key={emp.employee_id} value={emp.employee_id}>{emp.name} ({emp.employee_id})</option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
             <div className="flex items-end sm:items-end">
               <Button className="h-11 w-full sm:h-10 sm:w-auto" onClick={fetchReport} disabled={reportLoading}>

@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -107,10 +108,10 @@ export default function SuppliersPage() {
           ))}
           <label className="space-y-2 block"><span className={labelClass}>Address</span><textarea className={`${inputClass} h-20`} value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} /></label>
           <label className="space-y-2 block"><span className={labelClass}>Status</span>
-            <select className={inputClass} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+            <SearchSelect className={inputClass} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
               <option value="active">Active</option>
               <option value="archived">Archived</option>
-            </select>
+            </SearchSelect>
           </label>
           <div className="flex gap-2">
             <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>

@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -288,7 +289,7 @@ export const Employees = () => {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="status" className="text-sm font-medium text-foreground">Status *</Label>
-                    <select
+                    <SearchSelect
                       id="status"
                       data-testid="employee-status-input"
                       value={formData.status}
@@ -298,7 +299,7 @@ export const Employees = () => {
                     >
                       <option value="Active">Active</option>
                       <option value="Inactive">Inactive</option>
-                    </select>
+                    </SearchSelect>
                   </div>
                 </div>
                 <div className="space-y-2">

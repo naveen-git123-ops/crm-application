@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
@@ -181,17 +182,17 @@ function AssignmentCard({ ctx }) {
       <FieldGrid>
         <div className="space-y-1">
           <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-assign-tech">Technician</label>
-          <select id="svc-assign-tech" className={INPUT_CLASS} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+          <SearchSelect id="svc-assign-tech" className={INPUT_CLASS} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
             <option value="">Select technician…</option>
             {lookups.employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.name}{e.job_role ? ` — ${e.job_role}` : ''}</option>)}
-          </select>
+          </SearchSelect>
         </div>
         <div className="space-y-1">
           <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-assign-eng">Engineer (optional)</label>
-          <select id="svc-assign-eng" className={INPUT_CLASS} value={engineerId} onChange={(e) => setEngineerId(e.target.value)}>
+          <SearchSelect id="svc-assign-eng" className={INPUT_CLASS} value={engineerId} onChange={(e) => setEngineerId(e.target.value)}>
             <option value="">None</option>
             {lookups.employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.name}</option>)}
-          </select>
+          </SearchSelect>
         </div>
         <FormField field={{ key: 'sched-date', label: 'Planned date', type: 'date' }} value={schedule.planned_date} onChange={(v) => setSchedule((p) => ({ ...p, planned_date: v }))} />
         <FormField field={{ key: 'sched-time', label: 'Planned start time', type: 'text', placeholder: 'e.g. 10:30' }} value={schedule.planned_start_time} onChange={(v) => setSchedule((p) => ({ ...p, planned_start_time: v }))} />
@@ -1427,10 +1428,10 @@ function VisitDialog({ ctx, visit, open, onClose }) {
         <FieldGrid>
           <div className="space-y-1">
             <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-visit-tech">Technician</label>
-            <select id="svc-visit-tech" className={INPUT_CLASS} value={form.technician_id || ''} disabled={!isCoordinator} onChange={(e) => setTechnician(e.target.value)}>
+            <SearchSelect id="svc-visit-tech" className={INPUT_CLASS} value={form.technician_id || ''} disabled={!isCoordinator} onChange={(e) => setTechnician(e.target.value)}>
               <option value="">Select…</option>
               {lookups.employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.name}</option>)}
-            </select>
+            </SearchSelect>
           </div>
           {VISIT_FIELDS.map((field) => (
             <FormField key={field.key} field={{ ...field, key: `visit-${field.key}` }} options={field.type === 'select' ? options(field.key) : undefined} value={form[field.key]} onChange={(v) => setForm((p) => ({ ...p, [field.key]: v }))} />
@@ -1514,10 +1515,10 @@ export function FilesTab({ ctx }) {
     <SectionCard>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-file-filter">Show</label>
-        <select id="svc-file-filter" className={`${INPUT_CLASS} w-auto`} value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <SearchSelect id="svc-file-filter" className={`${INPUT_CLASS} w-auto`} value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">All categories ({detail.attachments.length})</option>
           {meta.attachment_categories.filter((c) => counts[c]).map((c) => <option key={c} value={c}>{c} ({counts[c]})</option>)}
-        </select>
+        </SearchSelect>
       </div>
       <AttachmentPanel
         serviceId={detail.service.id}
@@ -1554,10 +1555,10 @@ export function HistoryTab({ ctx }) {
       title="History"
       description="Every change with who made it, when, and why."
       actions={(
-        <select className={`${INPUT_CLASS} w-auto`} value={type} onChange={(e) => setType(e.target.value)} aria-label="Event type">
+        <SearchSelect className={`${INPUT_CLASS} w-auto`} value={type} onChange={(e) => setType(e.target.value)} aria-label="Event type">
           <option value="">All events</option>
           {types.map((t) => <option key={t} value={t}>{EVENT_LABELS[t] || t}</option>)}
-        </select>
+        </SearchSelect>
       )}
     >
       <ol className="space-y-3">

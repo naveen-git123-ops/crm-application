@@ -7,6 +7,9 @@ export const PRODUCTION_BACKEND_URL = 'https://api.resoline.in';
 export const LOCAL_BACKEND_URL = 'http://localhost:8000';
 
 function resolveBackendUrl() {
+  if (process.env.NODE_ENV !== 'production' && process.env.REACT_APP_USE_LOCAL_API === 'true') {
+    return LOCAL_BACKEND_URL;
+  }
   return PRODUCTION_BACKEND_URL;
 }
 

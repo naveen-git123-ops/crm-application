@@ -80,6 +80,7 @@ export function SearchableSelect({
                   key={option.value}
                   value={String(option.value)}
                   keywords={[option.label, option.keywords || "", option.hint || ""]}
+                  disabled={option.disabled}
                   onSelect={() => {
                     onChange(option.value)
                     setOpen(false)

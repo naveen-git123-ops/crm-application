@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useMemo } from 'react';
 import { Input } from '@/components/ui/input';
 import {
@@ -122,23 +123,23 @@ export function LeadCrmHub({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-muted-foreground hidden sm:block" />
-              <select value={filterSource} onChange={(e) => onFilterSource(e.target.value)} className={selectClass}>
+              <SearchSelect value={filterSource} onChange={(e) => onFilterSource(e.target.value)} className={selectClass}>
                 <option value="">All sources</option>
                 {sources.map((s) => (
                   <option key={s} value={s}>{s}</option>
                 ))}
-              </select>
-              <select value={filterAssigned} onChange={(e) => onFilterAssigned(e.target.value)} className={selectClass}>
+              </SearchSelect>
+              <SearchSelect value={filterAssigned} onChange={(e) => onFilterAssigned(e.target.value)} className={selectClass}>
                 <option value="">All owners</option>
                 {assigneeOptions.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
-              </select>
-              <select value={sortBy} onChange={(e) => onSortBy(e.target.value)} className={selectClass}>
+              </SearchSelect>
+              <SearchSelect value={sortBy} onChange={(e) => onSortBy(e.target.value)} className={selectClass}>
                 <option value="updated">Recent first</option>
                 <option value="company">Company A–Z</option>
                 <option value="value">Highest value</option>
-              </select>
+              </SearchSelect>
             </div>
           </div>
 

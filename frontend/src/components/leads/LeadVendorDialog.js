@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -28,12 +29,12 @@ export function LeadVendorDialog({
             {lead ? `${lead.company} — carry and order` : 'Required for carry and order leads'}
           </p>
         </DialogHeader>
-        <select value={vendorId} onChange={(e) => onVendorIdChange(e.target.value)} className={selectClass}>
+        <SearchSelect value={vendorId} onChange={(e) => onVendorIdChange(e.target.value)} className={selectClass}>
           <option value="">Select vendor</option>
           {vendors.map((v) => (
             <option key={v.id} value={v.id}>{v.company_name}</option>
           ))}
-        </select>
+        </SearchSelect>
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
           <Button

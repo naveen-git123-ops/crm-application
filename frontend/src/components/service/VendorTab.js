@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState } from 'react';
 import { CheckCircle2, Circle, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -73,10 +74,10 @@ function StartDialog({ ctx, open, onClose }) {
         <div className="space-y-3">
           <div className="space-y-1">
             <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-vendor-pick">Vendor <span className="text-rose-600">*</span></label>
-            <select id="svc-vendor-pick" className={INPUT_CLASS} value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
+            <SearchSelect id="svc-vendor-pick" className={INPUT_CLASS} value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
               <option value="">Select vendor…</option>
               {lookups.vendors.map((v) => <option key={v.id} value={v.id}>{v.company_name}</option>)}
-            </select>
+            </SearchSelect>
             {lookups.vendors.length === 0 && <p className="text-xs text-amber-700">No vendors found. Add a vendor ledger first.</p>}
           </div>
           <FormField field={{ key: 'start-reason', label: 'Reason for vendor repair', type: 'textarea', wide: true }} value={reason} onChange={setReason} />
@@ -169,10 +170,10 @@ function RepairCard({ ctx, rep }) {
           <FieldGrid>
             <div className="space-y-1">
               <label className="text-xs font-medium text-muted-foreground" htmlFor={`svc-vendor-${rep.id}`}>Vendor</label>
-              <select id={`svc-vendor-${rep.id}`} className={INPUT_CLASS} disabled={!editable} value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
+              <SearchSelect id={`svc-vendor-${rep.id}`} className={INPUT_CLASS} disabled={!editable} value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
                 <option value="">{rep.vendor_name || 'Select…'}</option>
                 {lookups.vendors.map((v) => <option key={v.id} value={v.id}>{v.company_name}</option>)}
-              </select>
+              </SearchSelect>
             </div>
             <ReadRow label="Contact">{[rep.vendor_contact_person, rep.vendor_contact_details].filter(Boolean).join(' · ')}</ReadRow>
           </FieldGrid>

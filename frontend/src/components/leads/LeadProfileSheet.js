@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -162,7 +163,7 @@ export function LeadProfileSheet({
                 Assign vendor
               </Button>
             )}
-            <select
+            <SearchSelect
               className="h-9 rounded-lg border border-input text-sm px-2 bg-white"
               value=""
               onChange={(e) => {
@@ -175,7 +176,7 @@ export function LeadProfileSheet({
               {LEAD_STATUSES.filter((s) => s !== lead.status).map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
-            </select>
+            </SearchSelect>
             <Button size="sm" variant="outline" className="text-red-600 border-red-200" onClick={deleteLead}>
               <Trash2 className="h-4 w-4 mr-1" />
               Delete
@@ -197,12 +198,12 @@ export function LeadProfileSheet({
               placeholder="Notes"
             />
             {isCarryAndOrder(form.sub_category) && (
-              <select value={vendorId} onChange={(e) => setVendorId(e.target.value)} className={selectClass}>
+              <SearchSelect value={vendorId} onChange={(e) => setVendorId(e.target.value)} className={selectClass}>
                 <option value="">Vendor</option>
                 {vendors.map((v) => (
                   <option key={v.id} value={v.id}>{v.company_name}</option>
                 ))}
-              </select>
+              </SearchSelect>
             )}
             <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
@@ -249,7 +250,7 @@ export function LeadProfileSheet({
           <TabsContent value="activity" className="mt-4 space-y-4">
             {canEdit && (
               <form onSubmit={addActivity} className="flex flex-col gap-2">
-                <select
+                <SearchSelect
                   value={activityType}
                   onChange={(e) => setActivityType(e.target.value)}
                   className={selectClass}
@@ -257,7 +258,7 @@ export function LeadProfileSheet({
                   {LEAD_ACTIVITY_TYPES.map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
-                </select>
+                </SearchSelect>
                 <Input aria-label="Log a call, email, or note…"
                   value={activitySummary}
                   onChange={(e) => setActivitySummary(e.target.value)}

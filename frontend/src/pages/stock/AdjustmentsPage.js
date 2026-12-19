@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -50,22 +51,22 @@ export default function AdjustmentsPage() {
       <p className="text-sm text-muted-foreground mt-1 mb-4">Quantity cannot be typed onto the product. This form posts an increase or decrease with a reason.</p>
       <form onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <label className="space-y-2"><span className={labelClass}>Product *</span>
-          <select className={inputClass} value={form.stock_item_id} onChange={(e) => set('stock_item_id', e.target.value)} required>
+          <SearchSelect className={inputClass} value={form.stock_item_id} onChange={(e) => set('stock_item_id', e.target.value)} required>
             <option value="">Select</option>
             {products.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select>
+          </SearchSelect>
         </label>
         <label className="space-y-2"><span className={labelClass}>Warehouse *</span>
-          <select className={inputClass} value={form.warehouse_id} onChange={(e) => set('warehouse_id', e.target.value)} required>
+          <SearchSelect className={inputClass} value={form.warehouse_id} onChange={(e) => set('warehouse_id', e.target.value)} required>
             <option value="">Select</option>
             {warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select>
+          </SearchSelect>
         </label>
         <label className="space-y-2"><span className={labelClass}>Direction *</span>
-          <select className={inputClass} value={form.direction} onChange={(e) => set('direction', e.target.value)}>
+          <SearchSelect className={inputClass} value={form.direction} onChange={(e) => set('direction', e.target.value)}>
             <option value="increase">Increase</option>
             <option value="decrease">Decrease</option>
-          </select>
+          </SearchSelect>
         </label>
         <label className="space-y-2"><span className={labelClass}>Quantity *</span>
           <input type="number" min="0" step="any" className={inputClass} value={form.quantity} onChange={(e) => set('quantity', e.target.value)} required />

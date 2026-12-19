@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -492,7 +493,7 @@ export const Leaves = () => {
                       Select employee *
                     </Label>
                     <div className="relative">
-                      <select
+                      <SearchSelect
                         id="employee"
                         data-testid="leave-employee-select"
                         value={formData.employee_id}
@@ -506,7 +507,7 @@ export const Leaves = () => {
                             {emp.name} ({emp.employee_id})
                           </option>
                         ))}
-                      </select>
+                      </SearchSelect>
                       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     </div>
                   </div>
@@ -531,7 +532,7 @@ export const Leaves = () => {
                     Leave type *
                   </Label>
                   <div className="relative">
-                    <select
+                    <SearchSelect
                       id="leave_type"
                       data-testid="leave-type-select"
                       value={formData.leave_type}
@@ -544,7 +545,7 @@ export const Leaves = () => {
                       <option value="Paid">Paid Leave</option>
                       <option value="WFH">Work From Home</option>
                       <option value="Half Day">Half Day Leave</option>
-                    </select>
+                    </SearchSelect>
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   </div>
                 </div>
@@ -573,7 +574,7 @@ export const Leaves = () => {
                         Half day session *
                       </Label>
                       <div className="relative">
-                        <select
+                        <SearchSelect
                           id="half_day_session"
                           data-testid="half-day-session-select"
                           value={formData.half_day_session}
@@ -583,7 +584,7 @@ export const Leaves = () => {
                         >
                           <option value="First Half">First half (morning)</option>
                           <option value="Second Half">Second half (afternoon)</option>
-                        </select>
+                        </SearchSelect>
                         <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                       </div>
                     </div>
@@ -911,7 +912,7 @@ export const Leaves = () => {
           </div>
           {canApprove && (
             <div className="w-full md:w-72">
-              <select
+              <SearchSelect
                 value={employeeFilter}
                 onChange={(e) => setEmployeeFilter(e.target.value)}
                 className="flex h-10 w-full rounded-xl border border-border bg-white px-3 text-sm font-medium text-foreground shadow-sm outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-500/20"
@@ -922,7 +923,7 @@ export const Leaves = () => {
                     {emp.name}
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
           )}
         </div>

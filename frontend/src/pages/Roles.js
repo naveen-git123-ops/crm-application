@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Card } from '@/components/ui/card';
@@ -27,7 +28,6 @@ const PERMISSION_LABELS = {
   leaves: 'Leaves',
   tasks: 'Tasks',
   expenses: 'Expenses',
-  vehicles: 'Vehicle Tracking',
   roles: 'Roles',
   workspace: 'Workspace',
   idcards: 'ID Cards',
@@ -38,7 +38,6 @@ const PERMISSION_LABELS = {
   'business-potential': 'Business Potential',
   'bpo-desk': 'BPO Desk',
   'bpo-site-visit': 'BPO Site Visit',
-  operations: 'Operations',
   'service-maintenance': 'Service & Maintenance (view)',
   'service-maintenance-edit': 'Service & Maintenance: technician work on assigned requests',
   'service-maintenance-coordinate': 'Service & Maintenance: create, assign, vendor repair',
@@ -51,7 +50,7 @@ const PERMISSION_GROUPS = [
   { label: 'CGWA', keys: ['cgw-flow-metre'], hint: 'One checkbox unlocks Create CGWA, My Drafts, and View CGWA.' },
   { label: 'Employee', keys: ['attendance', 'monthly-report', 'leaves'] },
   { label: 'HR', keys: ['employees', 'holidays', 'idcards', 'documents'] },
-  { label: 'Operations', keys: ['operations', 'service-maintenance', 'service-maintenance-edit', 'service-maintenance-coordinate', 'service-maintenance-manage', 'expenses', 'stock-management', 'vehicles', 'workspace'] },
+  { label: 'Operations', keys: ['service-maintenance', 'service-maintenance-edit', 'service-maintenance-coordinate', 'service-maintenance-manage', 'expenses', 'stock-management', 'workspace'] },
   { label: 'Admin', keys: ['roles'] },
 ];
 
@@ -355,7 +354,7 @@ export const Roles = () => {
                   <td className="py-3 px-4 text-muted-foreground">{u.employee_id || '—'}</td>
                   <td className="py-3 px-4 text-muted-foreground">{u.department || '—'}</td>
                   <td className="py-3 px-4">
-                    <select
+                    <SearchSelect
                       value={u.role}
                       onChange={(e) => handleRoleChange(u.id, e.target.value)}
                       disabled={u.id === user?.id}
@@ -364,7 +363,7 @@ export const Roles = () => {
                       {roles.map((r) => (
                         <option key={r.id} value={r.name}>{r.name}</option>
                       ))}
-                    </select>
+                    </SearchSelect>
                   </td>
                   <td className="py-3 px-4">
                     <div className="flex flex-col gap-2">

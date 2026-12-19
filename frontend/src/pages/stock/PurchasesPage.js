@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -73,7 +74,7 @@ export default function PurchasesPage() {
       <Card className="p-4 xl:col-span-2 space-y-3">
         <div className="flex justify-between gap-3">
           <h2 className="font-semibold">Purchase orders</h2>
-          <select className={inputClass + ' max-w-[220px]'} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }} aria-label="Status">
+          <SearchSelect className={inputClass + ' max-w-[220px]'} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }} aria-label="Status">
             <option value="">All statuses</option>
             <option value="draft">Draft</option>
             <option value="pending_approval">Pending approval</option>
@@ -81,7 +82,7 @@ export default function PurchasesPage() {
             <option value="partially_received">Partially received</option>
             <option value="received">Received</option>
             <option value="cancelled">Cancelled</option>
-          </select>
+          </SearchSelect>
         </div>
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No purchase orders" detail="Creating an order does not increase stock." /> : (
           <table className="min-w-full text-sm">
@@ -107,26 +108,26 @@ export default function PurchasesPage() {
         <p className="text-xs text-muted-foreground mb-3">Approval does not add physical stock. Receive the goods to increase on-hand quantity.</p>
         <form onSubmit={create} className="space-y-3">
           <label className="space-y-2 block"><span className={labelClass}>Supplier *</span>
-            <select className={inputClass} value={supplierId} onChange={(e) => setSupplierId(e.target.value)} required>
+            <SearchSelect className={inputClass} value={supplierId} onChange={(e) => setSupplierId(e.target.value)} required>
               <option value="">Select</option>
               {suppliers.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-            </select>
+            </SearchSelect>
           </label>
           <label className="space-y-2 block"><span className={labelClass}>Receive into *</span>
-            <select className={inputClass} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required>
+            <SearchSelect className={inputClass} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required>
               <option value="">Select</option>
               {warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-            </select>
+            </SearchSelect>
           </label>
           <label className="space-y-2 block"><span className={labelClass}>Expected date</span>
             <input type="date" className={inputClass} value={expected} onChange={(e) => setExpected(e.target.value)} />
           </label>
           {lines.map((line, index) => (
             <div key={index} className="grid grid-cols-2 gap-2">
-              <select className={`${inputClass} col-span-2`} value={line.stock_item_id} onChange={(e) => setLines(lines.map((item, i) => i === index ? { ...item, stock_item_id: e.target.value } : item))}>
+              <SearchSelect className={`${inputClass} col-span-2`} value={line.stock_item_id} onChange={(e) => setLines(lines.map((item, i) => i === index ? { ...item, stock_item_id: e.target.value } : item))}>
                 <option value="">Product</option>
                 {products.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-              </select>
+              </SearchSelect>
               <input aria-label="Qty" type="number" min="0" step="any" className={inputClass} placeholder="Qty" value={line.quantity} onChange={(e) => setLines(lines.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />
               <input aria-label="Cost" type="number" min="0" step="any" className={inputClass} placeholder="Cost" value={line.unit_cost} onChange={(e) => setLines(lines.map((item, i) => i === index ? { ...item, unit_cost: e.target.value } : item))} />
             </div>

@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -63,11 +64,11 @@ export default function AlertsPage() {
           <h2 className="font-semibold">Stock alerts</h2>
           <p className="text-sm text-muted-foreground mt-1">{definition}</p>
         </div>
-        <select className="h-11 rounded-lg border border-input px-3 text-sm" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Alert status">
+        <SearchSelect className="h-11 rounded-lg border border-input px-3 text-sm" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Alert status">
           <option value="open">Open and read</option>
           <option value="resolved">Resolved</option>
           <option value="all">All</option>
-        </select>
+        </SearchSelect>
       </div>
       {loading ? <Spinner /> : items.length === 0 ? <EmptyState title="No alerts" detail="Low-stock and out-of-stock alerts appear when a balance crosses its level." /> : (
         <ul className="space-y-3">

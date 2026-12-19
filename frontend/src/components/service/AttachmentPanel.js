@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FileText, Film, Image as ImageIcon, Paperclip, Trash2, Upload } from 'lucide-react';
@@ -146,7 +147,7 @@ export function AttachmentPanel({
         <div className="grid grid-cols-1 items-end gap-2 rounded-lg border border-dashed border-input bg-muted p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <div className="space-y-1">
             <label className="text-xs font-medium text-muted-foreground" htmlFor={`att-cat-${vendorRepairId || visitId || 'main'}`}>Category</label>
-            <select
+            <SearchSelect
               id={`att-cat-${vendorRepairId || visitId || 'main'}`}
               className={INPUT_CLASS}
               value={category}
@@ -154,7 +155,7 @@ export function AttachmentPanel({
               disabled={busy}
             >
               {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            </SearchSelect>
           </div>
           <div className="space-y-1">
             <label htmlFor="attachmentpanel-field-1" className="text-xs font-medium text-muted-foreground">Description (optional)</label>

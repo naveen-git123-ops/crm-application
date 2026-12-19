@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -561,7 +562,7 @@ export const Expenses = () => {
                       Category *
                     </Label>
                     <div className="relative">
-                      <select
+                      <SearchSelect
                         id="category"
                         value={formData.category}
                         onChange={(e) => setFormData({ ...formData, category: e.target.value })}
@@ -574,7 +575,7 @@ export const Expenses = () => {
                             {cat}
                           </option>
                         ))}
-                      </select>
+                      </SearchSelect>
                       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     </div>
                     {formData.category && (
@@ -745,7 +746,7 @@ export const Expenses = () => {
               </div>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2 sm:mt-0">
-              <select
+              <SearchSelect
                 value={summaryMonth}
                 onChange={(e) => setSummaryMonth(Number(e.target.value))}
                 className="h-10 rounded-xl border border-border/90 bg-white px-3 text-sm font-medium text-foreground shadow-sm outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-500/20"
@@ -753,8 +754,8 @@ export const Expenses = () => {
                 {MONTHS.map((m, i) => (
                   <option key={m} value={i + 1}>{m}</option>
                 ))}
-              </select>
-              <select
+              </SearchSelect>
+              <SearchSelect
                 value={summaryYear}
                 onChange={(e) => setSummaryYear(Number(e.target.value))}
                 className="h-10 rounded-xl border border-border/90 bg-white px-3 text-sm font-medium text-foreground shadow-sm outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-500/20"
@@ -762,8 +763,8 @@ export const Expenses = () => {
                 {[summaryYear - 2, summaryYear - 1, summaryYear, summaryYear + 1].map((y) => (
                   <option key={y} value={y}>{y}</option>
                 ))}
-              </select>
-              <select
+              </SearchSelect>
+              <SearchSelect
                 value={summaryEmployeeFilter}
                 onChange={(e) => setSummaryEmployeeFilter(e.target.value)}
                 className="h-10 min-w-[10rem] rounded-xl border border-border/90 bg-white px-3 text-sm font-medium text-foreground shadow-sm outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-500/20"
@@ -774,7 +775,7 @@ export const Expenses = () => {
                     {emp.employee_name} ({emp.employee_id})
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
           </div>
           <div className="p-4 sm:p-5">
@@ -1014,7 +1015,7 @@ export const Expenses = () => {
                 ))}
               </div>
               <div className="ml-auto w-full sm:w-auto">
-                <select
+                <SearchSelect
                   value={requestEmployeeFilter}
                   onChange={(e) => setRequestEmployeeFilter(e.target.value)}
                   className="h-9 w-full min-w-[220px] rounded-xl border border-border bg-white px-3 text-sm font-medium text-foreground outline-none transition focus:border-sky-300 focus:ring-2 focus:ring-sky-100"
@@ -1025,7 +1026,7 @@ export const Expenses = () => {
                       {emp.employee_name} ({emp.employee_id})
                     </option>
                   ))}
-                </select>
+                </SearchSelect>
               </div>
             </div>
           </Card>

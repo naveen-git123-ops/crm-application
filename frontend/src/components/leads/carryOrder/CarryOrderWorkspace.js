@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -1150,7 +1151,7 @@ function ExcelGrid({
                           triggerClassName="min-h-[36px] bg-transparent px-2 py-1.5 focus:bg-indigo-50/70 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-indigo-400"
                         />
                       ) : col.type === 'select' ? (
-                        <select
+                        <SearchSelect
                           data-cell={cellRef(rowIdx, colIdx)}
                           disabled={cellReadOnly}
                           value={row[col.key] ?? ''}
@@ -1168,7 +1169,7 @@ function ExcelGrid({
                           {(col.selectOptions || []).map((opt) => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                           ))}
-                        </select>
+                        </SearchSelect>
                       ) : (
                         <input aria-label={col.placeholder}
                           data-cell={cellRef(rowIdx, colIdx)}
@@ -1306,7 +1307,7 @@ function FollowUpLogSection({
               </div>
               <div className="space-y-2">
                 <Label className={labelClass}>Mode</Label>
-                <select
+                <SearchSelect
                   className={selectClass}
                   disabled={!canEdit}
                   value={row.follow_up_channel || 'call'}
@@ -1315,7 +1316,7 @@ function FollowUpLogSection({
                   {SITE_VISIT_FOLLOW_UP_CHANNELS.map((c) => (
                     <option key={c.id} value={c.id}>{c.label}</option>
                   ))}
-                </select>
+                </SearchSelect>
               </div>
               <div className="space-y-2">
                 <Label className={labelClass}>Contact person</Label>
@@ -1561,7 +1562,7 @@ function ModuleOpportunityAssessment({
       <div className="rounded-xl border border-border p-4 bg-white space-y-4 text-foreground">
         <div className="space-y-2">
           <Label htmlFor="carryorderworkspace-field-3" className={labelClass}>Business category</Label>
-          <select id="carryorderworkspace-field-3"
+          <SearchSelect id="carryorderworkspace-field-3"
             className={selectClass}
             disabled={!canEdit}
             value={oa.business_category || ''}
@@ -1587,13 +1588,13 @@ function ModuleOpportunityAssessment({
             {OPPORTUNITY_BUSINESS_CATEGORIES.map((opt) => (
               <option key={opt} value={opt}>{opt}</option>
             ))}
-          </select>
+          </SearchSelect>
         </div>
 
         {isConsultancy ? (
           <div className="space-y-2">
             <Label htmlFor="carryorderworkspace-field-4" className={labelClass}>Consultancy category</Label>
-            <select id="carryorderworkspace-field-4"
+            <SearchSelect id="carryorderworkspace-field-4"
               className={selectClass}
               disabled={!canEdit}
               value={oa.consultancy_category || ''}
@@ -1614,7 +1615,7 @@ function ModuleOpportunityAssessment({
               {CONSULTANCY_CATEGORIES.map((opt) => (
                 <option key={opt.id} value={opt.id}>{opt.label}</option>
               ))}
-            </select>
+            </SearchSelect>
             {consultancyOtherSelected && (
               <div className="space-y-2 pt-1">
                 <Label htmlFor="carryorderworkspace-field-5" className={labelClass}>Specify other consultancy category</Label>
@@ -1633,7 +1634,7 @@ function ModuleOpportunityAssessment({
                 <p className="text-xs text-muted-foreground normal-case font-normal">
                   NOCs from the CGWA screen for {lead?.company || 'this customer'}
                 </p>
-                <select
+                <SearchSelect
                   className={selectClass}
                   disabled={!canEdit || cgwNocsLoading}
                   value={oa.renewal_cgw_noc_id || ''}
@@ -1661,7 +1662,7 @@ function ModuleOpportunityAssessment({
                     && oa.renewal_cgw_noc_label ? (
                     <option value={oa.renewal_cgw_noc_id}>{oa.renewal_cgw_noc_label}</option>
                   ) : null}
-                </select>
+                </SearchSelect>
                 {cgwNocsError ? (
                   <p className="text-xs text-rose-700">{cgwNocsError}</p>
                 ) : null}
@@ -1860,7 +1861,7 @@ function ModuleOpportunityAssessment({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label htmlFor="carryorderworkspace-field-9" className={labelClass}>Technical datas required</Label>
-            <select id="carryorderworkspace-field-9"
+            <SearchSelect id="carryorderworkspace-field-9"
               className={selectClass}
               disabled={!canEdit}
               value={oa.technical_datas_required === true ? 'yes' : oa.technical_datas_required === false ? 'no' : ''}
@@ -1874,11 +1875,11 @@ function ModuleOpportunityAssessment({
               <option value="">Select</option>
               <option value="yes">Yes</option>
               <option value="no">No</option>
-            </select>
+            </SearchSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="carryorderworkspace-field-10" className={labelClass}>Site visit required</Label>
-            <select id="carryorderworkspace-field-10"
+            <SearchSelect id="carryorderworkspace-field-10"
               className={selectClass}
               disabled={!canEdit}
               value={oa.site_visit_required === true ? 'yes' : oa.site_visit_required === false ? 'no' : ''}
@@ -1905,7 +1906,7 @@ function ModuleOpportunityAssessment({
               <option value="">Select</option>
               <option value="yes">Yes</option>
               <option value="no">No</option>
-            </select>
+            </SearchSelect>
           </div>
         </div>
 
@@ -2057,7 +2058,7 @@ function ModuleOpportunityAssessment({
 
             <div className="space-y-2 max-w-xs">
               <Label htmlFor="carryorderworkspace-field-12" className={labelClass}>Site visit status</Label>
-              <select id="carryorderworkspace-field-12"
+              <SearchSelect id="carryorderworkspace-field-12"
                 className={selectClass}
                 disabled={!canEdit}
                 value={siteVisitStatus}
@@ -2067,7 +2068,7 @@ function ModuleOpportunityAssessment({
                 {SITE_VISIT_STATUSES.map((s) => (
                   <option key={s.id} value={s.id}>{s.label}</option>
                 ))}
-              </select>
+              </SearchSelect>
               <p className="text-xs text-muted-foreground">
                 Mark Done to record the site visit report below (optional)
               </p>
@@ -3549,7 +3550,7 @@ function ModuleBom({ payload, setPayload, bomTotals, canEdit, saving, onUploadBo
                     />
                   </td>
                   <td className="p-2">
-                    <select
+                    <SearchSelect
                       className={selectClass}
                       disabled={!canEdit}
                       value={row.government_body || ''}
@@ -3559,7 +3560,7 @@ function ModuleBom({ payload, setPayload, bomTotals, canEdit, saving, onUploadBo
                       {LIAISON_GOVERNMENT_BODIES.map((body) => (
                         <option key={body} value={body}>{body}</option>
                       ))}
-                    </select>
+                    </SearchSelect>
                   </td>
                   <td className="p-2">
                     <Input aria-label="0.00"
@@ -3815,7 +3816,7 @@ function ModuleBom({ payload, setPayload, bomTotals, canEdit, saving, onUploadBo
         <NumField label="Packaging Cost(₹)" value={bom.packaging_cost} onChange={(v) => setBom({ packaging_cost: v })} canEdit={canEdit} />
         {/* <div>
           <Label className={labelClass}>Transportation mode</Label>
-          <select
+          <SearchSelect
             disabled={!canEdit}
             className={selectClass}
             value={bom.transport_mode || 'AIR'}
@@ -3824,7 +3825,7 @@ function ModuleBom({ payload, setPayload, bomTotals, canEdit, saving, onUploadBo
             {TRANSPORT_MODES.map((m) => (
               <option key={m} value={m}>{m} logistics</option>
             ))}
-          </select>
+          </SearchSelect>
         </div> */}
         <NumField label="Transportation cost (₹)" value={bom.transport_cost} onChange={(v) => setBom({ transport_cost: v })} canEdit={canEdit} />
         <NumField label="Tour & Travel Cost (₹)" value={bom.cost_of_ap} onChange={(v) => setBom({ cost_of_ap: v })} canEdit={canEdit} />
@@ -4308,7 +4309,7 @@ function ModuleOfferFollowUp({
               </td>
               <td className="p-2 min-w-[130px]">
                 {canEditFollowUp ? (
-                  <select
+                  <SearchSelect
                     className={selectClass}
                     value={fu.follow_up_channel || 'telephonic'}
                     onChange={(e) => {
@@ -4322,7 +4323,7 @@ function ModuleOfferFollowUp({
                         {ch.label}
                       </option>
                     ))}
-                  </select>
+                  </SearchSelect>
                 ) : (
                   <span className="text-foreground">{followUpChannelLabel(fu.follow_up_channel)}</span>
                 )}
@@ -4771,7 +4772,7 @@ function ModuleOfferFollowUp({
                 </div>
                 <div>
                   <Label htmlFor="carryorderworkspace-field-25" className={labelClass}>Follow-up through *</Label>
-                  <select id="carryorderworkspace-field-25"
+                  <SearchSelect id="carryorderworkspace-field-25"
                     className={`${selectClass} mt-1`}
                     value={followUpDraft.channel}
                     onChange={(e) => setFollowUpDraft({ ...followUpDraft, channel: e.target.value })}
@@ -4781,7 +4782,7 @@ function ModuleOfferFollowUp({
                         {ch.label}
                       </option>
                     ))}
-                  </select>
+                  </SearchSelect>
                 </div>
               </div>
               <div>
@@ -4831,7 +4832,7 @@ function ModuleOfferFollowUp({
             {revisions.length > 1 && canEdit && (
               <div>
                 <Label htmlFor="carryorderworkspace-field-27" className={labelClass}>Offer client agreed to</Label>
-                <select id="carryorderworkspace-field-27"
+                <SearchSelect id="carryorderworkspace-field-27"
                   className={`${selectClass} mt-1`}
                   disabled={parentSaving}
                   value={payload.agreed_revision_id || revisions[revisions.length - 1]?.id || ''}
@@ -4842,7 +4843,7 @@ function ModuleOfferFollowUp({
                       {r.offer_no || offerRevisionLabel(r.revision_index)} — {formatInr(r.offer_value)}
                     </option>
                   ))}
-                </select>
+                </SearchSelect>
               </div>
             )}
             {revisions.length === 1 && (
@@ -4955,7 +4956,7 @@ function ModuleClosedWon({
       <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/30 p-5 space-y-4">
         <div>
           <Label htmlFor="carryorderworkspace-field-28" className={labelClass}>Order win confirmation *</Label>
-          <select id="carryorderworkspace-field-28"
+          <SearchSelect id="carryorderworkspace-field-28"
             disabled={!canEdit}
             className={`${selectClass} mt-1`}
             value={confirmation}
@@ -4965,7 +4966,7 @@ function ModuleClosedWon({
             {ORDER_WIN_CONFIRMATIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>{opt.label}</option>
             ))}
-          </select>
+          </SearchSelect>
         </div>
         <OaMultiFileField
           label={needsAttachment ? 'Confirmation attachment *' : 'Confirmation attachment'}

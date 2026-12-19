@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -243,7 +244,7 @@ export function LeadCreateDialog({
           {customerContacts.length > 0 && (
             <div className="space-y-2">
               <Label htmlFor="lead-contact-person" className={labelClass}>Contact person</Label>
-              <select
+              <SearchSelect
                 id="lead-contact-person"
                 className={selectClass}
                 defaultValue=""
@@ -266,7 +267,7 @@ export function LeadCreateDialog({
                     {c.designation ? ` — ${c.designation}` : ''}
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
           )}
 
@@ -308,7 +309,7 @@ export function LeadCreateDialog({
 
           <div className="space-y-2">
             <Label htmlFor="lead-source" className={labelClass}>Source</Label>
-            <select
+            <SearchSelect
               id="lead-source"
               value={form.source}
               onChange={(e) => {
@@ -321,7 +322,7 @@ export function LeadCreateDialog({
               {LEAD_SOURCES.map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
-            </select>
+            </SearchSelect>
             {form.source === 'Other' && (
               <Input
                 id="lead-source-other"
@@ -337,7 +338,7 @@ export function LeadCreateDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="lead-assigned" className={labelClass}>Assigned to</Label>
-              <select
+              <SearchSelect
                 id="lead-assigned"
                 value={form.assigned_to_employee_id}
                 onChange={(e) => {
@@ -354,7 +355,7 @@ export function LeadCreateDialog({
                 {assigneeOptions.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
             <div className="space-y-2">
               <Label htmlFor="lead-enquiry-date" className={labelClass}>Enquiry date</Label>

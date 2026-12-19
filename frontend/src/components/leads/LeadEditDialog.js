@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -160,7 +161,7 @@ export function LeadEditDialog({
         >
           <div className="space-y-2">
             <Label htmlFor="edit-lead-customer" className={labelClass}>Customer</Label>
-            <select
+            <SearchSelect
               id="edit-lead-customer"
               value={customerId}
               className={selectClass}
@@ -185,7 +186,7 @@ export function LeadEditDialog({
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>{c.company_name}</option>
               ))}
-            </select>
+            </SearchSelect>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -233,7 +234,7 @@ export function LeadEditDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="edit-lead-source" className={labelClass}>Source</Label>
-              <select
+              <SearchSelect
                 id="edit-lead-source"
                 value={form.source}
                 onChange={(e) => {
@@ -249,7 +250,7 @@ export function LeadEditDialog({
                 {LEAD_SOURCES.map((s) => (
                   <option key={s} value={s}>{s}</option>
                 ))}
-              </select>
+              </SearchSelect>
               {form.source === 'Other' && (
                 <Input
                   id="edit-lead-source-other"
@@ -278,7 +279,7 @@ export function LeadEditDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="edit-lead-assigned" className={labelClass}>Assigned to</Label>
-              <select
+              <SearchSelect
                 id="edit-lead-assigned"
                 value={form.assigned_to_employee_id}
                 onChange={(e) => {
@@ -295,7 +296,7 @@ export function LeadEditDialog({
                 {assigneeOptions.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-lead-enquiry-date" className={labelClass}>Enquiry date</Label>

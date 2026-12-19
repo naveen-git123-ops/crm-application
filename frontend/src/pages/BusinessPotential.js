@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -573,23 +574,23 @@ export function BusinessPotential() {
               ) : null}
             </button>
             </div>
-            <select value={district} onChange={(e) => setDistrict(e.target.value)} className={cn('h-11 rounded-md border border-input bg-white px-3 text-sm md:h-8 md:px-2', !mobileFiltersOpen && 'hidden md:block')}>
+            <SearchSelect value={district} onChange={(e) => setDistrict(e.target.value)} className={cn('h-11 rounded-md border border-input bg-white px-3 text-sm md:h-8 md:px-2', !mobileFiltersOpen && 'hidden md:block')}>
               <option value="">All districts</option>
               {meta.districts.map((d) => (
                 <option key={d} value={d}>{d}</option>
               ))}
-            </select>
-            <select value={applicationType} onChange={(e) => setApplicationType(e.target.value)} className={cn('h-11 rounded-md border border-input bg-white px-3 text-sm md:h-8 md:px-2', !mobileFiltersOpen && 'hidden md:block')}>
+            </SearchSelect>
+            <SearchSelect value={applicationType} onChange={(e) => setApplicationType(e.target.value)} className={cn('h-11 rounded-md border border-input bg-white px-3 text-sm md:h-8 md:px-2', !mobileFiltersOpen && 'hidden md:block')}>
               <option value="">All application types</option>
               {meta.application_types.map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
-            </select>
-            <select value={bpoStatus} onChange={(e) => setBpoStatus(e.target.value)} className={cn('h-11 rounded-md border border-input bg-white px-3 text-sm md:h-8 md:px-2', !mobileFiltersOpen && 'hidden md:block')}>
+            </SearchSelect>
+            <SearchSelect value={bpoStatus} onChange={(e) => setBpoStatus(e.target.value)} className={cn('h-11 rounded-md border border-input bg-white px-3 text-sm md:h-8 md:px-2', !mobileFiltersOpen && 'hidden md:block')}>
               {BPO_STATUS_FILTERS.map((item) => (
                 <option key={item.key || 'all'} value={item.key}>{item.label}</option>
               ))}
-            </select>
+            </SearchSelect>
           </div>
         </div>
 
@@ -718,7 +719,7 @@ export function BusinessPotential() {
                 <span className="font-medium text-foreground">{total.toLocaleString('en-IN')}</span>
               </p>
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:flex sm:flex-wrap">
-                <select
+                <SearchSelect
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
                   className="order-last col-span-3 h-11 shrink-0 rounded-md border border-input bg-white px-2 text-sm sm:order-none sm:col-span-1 sm:h-8"
@@ -726,7 +727,7 @@ export function BusinessPotential() {
                   {PAGE_SIZE_OPTIONS.map((n) => (
                     <option key={n} value={n}>{n} / page</option>
                   ))}
-                </select>
+                </SearchSelect>
                 <Button type="button" variant="outline" className="h-11 shrink-0 px-3 sm:h-8" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
                   Prev
                 </Button>

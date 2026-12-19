@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/lib/apiErrors';
@@ -275,7 +276,7 @@ export function RepairVendorStep({ supply, onChange }) {
         <label className="text-xs font-medium text-muted-foreground" htmlFor="svc-repair-vendor">
           Vendor <span className="text-rose-600">*</span>
         </label>
-        <select
+        <SearchSelect
           id="svc-repair-vendor"
           className={INPUT_CLASS}
           value={supply.vendor_id}
@@ -286,7 +287,7 @@ export function RepairVendorStep({ supply, onChange }) {
           {vendors.map((vendor) => (
             <option key={vendor.id} value={vendor.id}>{vendor.company_name}</option>
           ))}
-        </select>
+        </SearchSelect>
       </div>
       {supply.vendor_id && (
         <p className="text-xs text-muted-foreground">

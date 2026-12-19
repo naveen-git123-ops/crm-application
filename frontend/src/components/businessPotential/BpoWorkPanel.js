@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -219,11 +220,11 @@ export function BpoWorkPanel({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Label htmlFor="bpoworkpanel-field-1">Status</Label>
-              <select id="bpoworkpanel-field-1" value={outcome} onChange={(e) => setOutcome(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-input bg-white px-3 text-sm">
+              <SearchSelect id="bpoworkpanel-field-1" value={outcome} onChange={(e) => setOutcome(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-input bg-white px-3 text-sm">
                 {outcomes.map((item) => (
                   <option key={item.key} value={item.key}>{item.label}</option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
             {selected?.needsNext && (
               <div>
@@ -234,12 +235,12 @@ export function BpoWorkPanel({
             {selected?.needsReason && (
               <div className={selected?.needsNext ? '' : 'sm:col-span-2'}>
                 <Label htmlFor="bpoworkpanel-field-3">Reason</Label>
-                <select id="bpoworkpanel-field-3" value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-input bg-white px-3 text-sm">
+                <SearchSelect id="bpoworkpanel-field-3" value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-input bg-white px-3 text-sm">
                   <option value="">Select reason</option>
                   {BPO_NOT_QUALIFIED_REASONS.map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
-                </select>
+                </SearchSelect>
               </div>
             )}
           </div>

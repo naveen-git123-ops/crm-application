@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -301,28 +302,28 @@ export function ServiceMaintenance() {
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input aria-label="Search service ID, customer, product, serial, mobile, lead" className="pl-8" placeholder="Search service ID, customer, product, serial, mobile, lead" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <select className={cn(INPUT_CLASS, 'w-auto')} value={filters.customer_type} onChange={setFilter('customer_type')} aria-label="Customer type">
+          <SearchSelect className={cn(INPUT_CLASS, 'w-auto')} value={filters.customer_type} onChange={setFilter('customer_type')} aria-label="Customer type">
             <option value="">All customers</option>
             <option value="New">New customers</option>
             <option value="Existing">Existing customers</option>
-          </select>
-          <select className={cn(INPUT_CLASS, 'w-auto')} value={filters.service_type} onChange={setFilter('service_type')} aria-label="Service type">
+          </SearchSelect>
+          <SearchSelect className={cn(INPUT_CLASS, 'w-auto')} value={filters.service_type} onChange={setFilter('service_type')} aria-label="Service type">
             <option value="">All service types</option>
             {serviceTypes.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-          <select className={cn(INPUT_CLASS, 'w-auto')} value={filters.status} onChange={(e) => { setFilters((p) => ({ ...p, status: e.target.value, card: '' })); setPage(1); }} aria-label="Status">
+          </SearchSelect>
+          <SearchSelect className={cn(INPUT_CLASS, 'w-auto')} value={filters.status} onChange={(e) => { setFilters((p) => ({ ...p, status: e.target.value, card: '' })); setPage(1); }} aria-label="Status">
             <option value="">All statuses</option>
             {(meta?.statuses || []).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select className={cn(INPUT_CLASS, 'w-auto')} value={filters.priority} onChange={setFilter('priority')} aria-label="Priority">
+          </SearchSelect>
+          <SearchSelect className={cn(INPUT_CLASS, 'w-auto')} value={filters.priority} onChange={setFilter('priority')} aria-label="Priority">
             <option value="">All priorities</option>
             {(meta?.priorities || []).map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+          </SearchSelect>
           {!caps.technician_only && (
-            <select className={cn(INPUT_CLASS, 'w-auto')} value={filters.technician} onChange={setFilter('technician')} aria-label="Technician">
+            <SearchSelect className={cn(INPUT_CLASS, 'w-auto')} value={filters.technician} onChange={setFilter('technician')} aria-label="Technician">
               <option value="">All technicians</option>
               {lookups.employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.name}</option>)}
-            </select>
+            </SearchSelect>
           )}
           <input type="date" className={cn(INPUT_CLASS, 'w-auto')} value={filters.date_from} onChange={setFilter('date_from')} aria-label="From date" />
           <input type="date" className={cn(INPUT_CLASS, 'w-auto')} value={filters.date_to} onChange={setFilter('date_to')} aria-label="To date" />
@@ -421,9 +422,9 @@ export function ServiceMaintenance() {
             {data.total === 0 ? '0 requests' : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, data.total)} of ${data.total}`}
           </span>
           <div className="flex items-center gap-2">
-            <select className={cn(INPUT_CLASS, 'h-8 w-auto text-xs')} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="Rows per page">
+            <SearchSelect className={cn(INPUT_CLASS, 'h-8 w-auto text-xs')} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="Rows per page">
               {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n} / page</option>)}
-            </select>
+            </SearchSelect>
             <Button aria-label="Previous" variant="outline" size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}><ChevronLeft className="h-4 w-4" /></Button>
             <span className="text-xs">Page {page} of {totalPages}</span>
             <Button aria-label="Next" variant="outline" size="sm" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages}><ChevronRight className="h-4 w-4" /></Button>

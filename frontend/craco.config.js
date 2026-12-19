@@ -2,7 +2,12 @@
 const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, ".env") });
 require("dotenv").config({ path: path.resolve(__dirname, ".env.local") });
-process.env.REACT_APP_USE_LOCAL_API = "false";
+// Production API by default. Opt in to http://localhost:8000 only for the dev server:
+//   $env:REACT_APP_USE_LOCAL_API="true"; npm start
+process.env.REACT_APP_USE_LOCAL_API =
+  process.env.NODE_ENV !== "production" && process.env.REACT_APP_USE_LOCAL_API === "true"
+    ? "true"
+    : "false";
 process.env.REACT_APP_BACKEND_URL = "https://api.resoline.in";
 
 // Check if we're in development/preview mode (not production build)

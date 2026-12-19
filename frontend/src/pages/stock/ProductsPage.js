@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { SearchSelect } from '@/components/ui/search-select';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRegisterPageHeader } from '@/contexts/PageHeaderContext';
 import { isAdminUser } from '@/lib/permissions';
 import {
   EmptyState, Field, Pager, Spinner, StatusPill, UNITS, apiError, clearProducts, formatMoney, formatQty, importProducts, inputClass, inventoryApi,
@@ -143,45 +145,60 @@ export default function ProductsPage() {
     }
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-end gap-2">
-        <input ref={fileRef} type="file" accept=".xlsx,.xlsm" className="hidden" aria-label="Stock Excel file" onChange={onImport} />
+  // The header buttons outlive a render, so they call the latest handlers (which see the current filters) through a ref.
+  const handlersRef = useRef({});
+  handlersRef.current = { onDeleteAll };
+
+  const pageHeaderActions = useMemo(
+    () => (
+      <div className="flex items-center gap-2">
         {isAdmin && (
-          <Button type="button" variant="destructive" disabled={deleting || importing} onClick={onDeleteAll}>
+          <Button type="button" variant="destructive" disabled={deleting || importing} onClick={() => handlersRef.current.onDeleteAll()}>
             {deleting ? 'Deleting…' : 'Delete all stock'}
           </Button>
         )}
         <Button type="button" variant="outline" disabled={importing || deleting} onClick={() => fileRef.current && fileRef.current.click()}>
           {importing ? 'Importing…' : 'Import Excel'}
         </Button>
-        <Button onClick={() => setOpen(true)} disabled={deleting || importing}>Add product</Button>
+        <Button type="button" onClick={() => setOpen(true)} disabled={deleting || importing}>Add product</Button>
       </div>
+    ),
+    [isAdmin, deleting, importing],
+  );
+
+  useRegisterPageHeader({
+    subtitle: `${total} product${total === 1 ? '' : 's'}`,
+    actions: pageHeaderActions,
+  });
+
+  return (
+    <div className="space-y-4">
+      <input ref={fileRef} type="file" accept=".xlsx,.xlsm" className="hidden" aria-label="Stock Excel file" onChange={onImport} />
       <Card className="p-4 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
           <input className={inputClass} value={q} onChange={(e) => { setPage(1); setQ(e.target.value); }} placeholder="Search name, SKU, barcode" aria-label="Search products" />
-          <select className={inputClass} value={category} onChange={(e) => { setPage(1); setCategory(e.target.value); setSubCategory(''); }} aria-label="Category">
+          <SearchSelect className={inputClass} value={category} onChange={(e) => { setPage(1); setCategory(e.target.value); setSubCategory(''); }} aria-label="Category">
             <option value="">All categories</option>
             {categories.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select className={inputClass} value={subCategory} onChange={(e) => { setPage(1); setSubCategory(e.target.value); }} aria-label="Sub-category">
+          </SearchSelect>
+          <SearchSelect className={inputClass} value={subCategory} onChange={(e) => { setPage(1); setSubCategory(e.target.value); }} aria-label="Sub-category">
             <option value="">All sub-categories</option>
             {subCategories.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select className={inputClass} value={warehouseId} onChange={(e) => { setPage(1); setWarehouseId(e.target.value); }} aria-label="Warehouse">
+          </SearchSelect>
+          <SearchSelect className={inputClass} value={warehouseId} onChange={(e) => { setPage(1); setWarehouseId(e.target.value); }} aria-label="Warehouse">
             <option value="">All warehouses</option>
             {warehouses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-          <select className={inputClass} value={availability} onChange={(e) => { setPage(1); setAvailability(e.target.value); }} aria-label="Availability">
+          </SearchSelect>
+          <SearchSelect className={inputClass} value={availability} onChange={(e) => { setPage(1); setAvailability(e.target.value); }} aria-label="Availability">
             <option value="available">Available only</option>
             <option value="out">Out of stock</option>
             <option value="all">All items</option>
-          </select>
-          <select className={inputClass} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }} aria-label="Status">
+          </SearchSelect>
+          <SearchSelect className={inputClass} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }} aria-label="Status">
             <option value="active">Active</option>
             <option value="archived">Archived</option>
             <option value="all">All</option>
-          </select>
+          </SearchSelect>
         </div>
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title={availability === 'available' ? 'No available items' : 'No products yet'} detail={availability === 'available' ? 'Nothing is in stock for these filters. Choose "All items" to see out-of-stock products too.' : 'Add a product to start the stock ledger.'} /> : (
           <div className="overflow-x-auto rounded-lg border border-border">
@@ -236,13 +253,13 @@ export default function ProductsPage() {
             <Field label="Alias"><input className={inputClass} value={form.alias} onChange={(e) => set('alias', e.target.value)} /></Field>
             <Field label="Item code"><input className={inputClass} value={form.item_code} onChange={(e) => set('item_code', e.target.value)} /></Field>
             <Field label="Stock group"><input className={inputClass} value={form.stock_group} onChange={(e) => set('stock_group', e.target.value)} /></Field>
-            <Field label="Unit"><select className={inputClass} value={form.unit} onChange={(e) => set('unit', e.target.value)}>{UNITS.map((unit) => <option key={unit}>{unit}</option>)}</select></Field>
+            <Field label="Unit"><SearchSelect className={inputClass} value={form.unit} onChange={(e) => set('unit', e.target.value)}>{UNITS.map((unit) => <option key={unit}>{unit}</option>)}</SearchSelect></Field>
             <Field label="HSN"><input className={inputClass} value={form.hsn_code} onChange={(e) => set('hsn_code', e.target.value)} /></Field>
             <Field label="Opening warehouse">
-              <select className={inputClass} value={form.warehouse_id} onChange={(e) => set('warehouse_id', e.target.value)}>
+              <SearchSelect className={inputClass} value={form.warehouse_id} onChange={(e) => set('warehouse_id', e.target.value)}>
                 <option value="">Default warehouse</option>
                 {warehouses.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
+              </SearchSelect>
             </Field>
             <Field label="Opening quantity"><input type="number" step="any" min="0" className={inputClass} value={form.opening_qty} onChange={(e) => set('opening_qty', e.target.value)} /></Field>
             <Field label="Opening cost"><input type="number" step="any" min="0" className={inputClass} value={form.opening_cost} onChange={(e) => set('opening_cost', e.target.value)} /></Field>
@@ -252,10 +269,10 @@ export default function ProductsPage() {
             <Field label="Reorder level"><input type="number" step="any" min="0" className={inputClass} value={form.reorder_level} onChange={(e) => set('reorder_level', e.target.value)} /></Field>
             <Field label="Reorder quantity"><input type="number" step="any" min="0" className={inputClass} value={form.reorder_qty} onChange={(e) => set('reorder_qty', e.target.value)} /></Field>
             <Field label="Preferred supplier">
-              <select className={inputClass} value={form.preferred_supplier_id} onChange={(e) => set('preferred_supplier_id', e.target.value)}>
+              <SearchSelect className={inputClass} value={form.preferred_supplier_id} onChange={(e) => set('preferred_supplier_id', e.target.value)}>
                 <option value="">None</option>
                 {suppliers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
+              </SearchSelect>
             </Field>
             <Field label="Notes" className="sm:col-span-2"><textarea className={`${inputClass} h-20`} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
             <div className="sm:col-span-2 flex justify-end gap-2">

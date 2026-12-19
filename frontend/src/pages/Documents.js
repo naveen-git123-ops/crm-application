@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useMemo, useState, useEffect } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -421,7 +422,7 @@ export const Documents = () => {
           {canViewAllDocuments ? (
             <div>
               <Label htmlFor="documents-field-1" className="text-xs font-semibold text-muted-foreground">Employee</Label>
-              <select id="documents-field-1"
+              <SearchSelect id="documents-field-1"
                 value={selectedEmployeeForView}
                 onChange={(e) => setSelectedEmployeeForView(e.target.value)}
                 className="mt-1.5 flex h-10 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-ring/30"
@@ -432,7 +433,7 @@ export const Documents = () => {
                     {emp.name} ({emp.employee_id})
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
           ) : (
             <div className="flex items-center gap-2 pt-6">
@@ -445,7 +446,7 @@ export const Documents = () => {
           )}
           <div>
             <Label htmlFor="documents-field-2" className="text-xs font-semibold text-muted-foreground">Document type</Label>
-            <select id="documents-field-2"
+            <SearchSelect id="documents-field-2"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               className="mt-1.5 flex h-10 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-ring/30"
@@ -455,7 +456,7 @@ export const Documents = () => {
                   {typ === 'All' ? 'All types' : documentCategoryLabel(typ)}
                 </option>
               ))}
-            </select>
+            </SearchSelect>
           </div>
           <div>
             <Label className="text-xs font-semibold text-muted-foreground">Search</Label>
@@ -585,7 +586,7 @@ export const Documents = () => {
             {canUploadForOthers ? (
               <div className="space-y-1.5">
                 <Label htmlFor="documents-field-3" className="text-sm font-medium text-foreground">Employee *</Label>
-                <select id="documents-field-3"
+                <SearchSelect id="documents-field-3"
                   value={formData.employee_id}
                   onChange={(e) => handleEmployeeChange(e.target.value)}
                   className="flex h-11 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-ring/30"
@@ -597,7 +598,7 @@ export const Documents = () => {
                       {emp.name} ({emp.employee_id})
                     </option>
                   ))}
-                </select>
+                </SearchSelect>
               </div>
             ) : (
               <div className="rounded-lg border border-border bg-muted px-3 py-2.5">
@@ -608,7 +609,7 @@ export const Documents = () => {
 
             <div className="space-y-1.5">
               <Label htmlFor="documents-field-4" className="text-sm font-medium text-foreground">Document type *</Label>
-              <select id="documents-field-4"
+              <SearchSelect id="documents-field-4"
                 value={formData.document_type}
                 onChange={(e) => handleTypeChange(e.target.value)}
                 className="flex h-11 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-ring/30"
@@ -617,7 +618,7 @@ export const Documents = () => {
                 {DOCUMENT_TYPES.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
 
             {formData.document_type === 'Other' ? (

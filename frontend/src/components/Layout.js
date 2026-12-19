@@ -20,7 +20,6 @@ import {
   Briefcase,
   Target,
   CheckSquare,
-  Fuel,
   MapPin,
   Droplets,
   Eye,
@@ -30,11 +29,9 @@ import {
   ChevronDown,
   BarChart3,
   BookOpen,
-  Wallet,
   Package,
   TrendingUp,
   Phone,
-  ClipboardList,
   Wrench,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -235,7 +232,6 @@ export const Layout = () => {
         { icon: Calendar, label: 'Attendance', path: '/attendance', permission: 'attendance' },
         { icon: BarChart3, label: 'Monthly Report', path: '/monthly-report', permission: 'monthly-report' },
         { icon: FileText, label: 'Leaves', path: '/leaves', permission: 'leaves' },
-        { icon: MapPin, label: 'Location Tracker', path: '/location-tracker', permission: 'attendance', adminOnly: true },
       ],
     },
     {
@@ -246,18 +242,15 @@ export const Layout = () => {
         { icon: CalendarDays, label: 'Government Holidays', path: '/government-holidays', permission: 'holidays' },
         { icon: IDCard, label: 'ID Cards', path: '/idcards', permission: 'idcards' },
         { icon: FileStack, label: 'Documents', path: '/documents', permission: 'documents' },
-        { icon: Wallet, label: 'Payroll', path: '/payroll' },
       ],
     },
     {
       id: 'operations',
       label: 'Operations',
       items: [
-        { icon: ClipboardList, label: 'Operations', path: '/operations', permission: 'operations' },
         { icon: Wrench, label: 'Service & Maintenance', path: '/service-maintenance', permission: 'service-maintenance' },
         { icon: Receipt, label: 'Expenses', path: '/expenses', permission: 'expenses' },
         { icon: Package, label: 'Stock Management', path: '/stock-management', permission: 'stock-management' },
-        { icon: Fuel, label: 'Vehicle Tracking', path: '/vehicles', permission: 'vehicles' },
         { icon: Briefcase, label: 'Workspace', path: '/workspace', permission: 'workspace' },
       ],
     },

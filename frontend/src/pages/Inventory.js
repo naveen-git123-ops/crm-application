@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -1081,7 +1082,7 @@ const Inventory = () => {
                   <form onSubmit={handleAddActivity} className="mb-4 p-4 bg-muted border border-border rounded-lg space-y-3">
                     <div>
                       <Label htmlFor="activityType" className="text-xs font-semibold text-foreground">Type</Label>
-                      <select
+                      <SearchSelect
                         id="activityType"
                         name="activityType"
                         className="w-full px-3 py-2 border border-input rounded text-sm mt-1"
@@ -1090,7 +1091,7 @@ const Inventory = () => {
                         <option>Status Change</option>
                         <option>Renewal Reminder</option>
                         <option>Note</option>
-                      </select>
+                      </SearchSelect>
                     </div>
                     <div>
                       <Label htmlFor="summary" className="text-xs font-semibold text-foreground">Details</Label>

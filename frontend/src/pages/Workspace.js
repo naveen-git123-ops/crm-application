@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -154,7 +155,7 @@ export const Workspace = () => {
               className="rounded-lg border border-input px-3 py-2 text-sm"
             />
             {canViewAll && (
-              <select
+              <SearchSelect
                 value={filterEmployeeId}
                 onChange={(e) => setFilterEmployeeId(e.target.value)}
                 className="rounded-lg border border-input px-3 py-2 text-sm min-w-[160px]"
@@ -165,7 +166,7 @@ export const Workspace = () => {
                     {emp.name} ({emp.employee_id})
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             )}
           </div>
         </div>

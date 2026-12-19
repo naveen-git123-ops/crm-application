@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { format, parse } from 'date-fns';
@@ -325,7 +326,7 @@ export const Salary = () => {
       </div>
 
       <Card className="flex flex-wrap gap-3 border-0 bg-white p-4 shadow-sm ring-1 ring-slate-200/60">
-        <select
+        <SearchSelect
           className="h-10 min-w-[160px] rounded-lg border border-input bg-white px-3 text-sm"
           value={deptFilter}
           onChange={(e) => setDeptFilter(e.target.value)}
@@ -336,8 +337,8 @@ export const Salary = () => {
               {d}
             </option>
           ))}
-        </select>
-        <select
+        </SearchSelect>
+        <SearchSelect
           className="h-10 min-w-[160px] rounded-lg border border-input bg-white px-3 text-sm"
           value={jobFilter}
           onChange={(e) => setJobFilter(e.target.value)}
@@ -348,8 +349,8 @@ export const Salary = () => {
               {d}
             </option>
           ))}
-        </select>
-        <select
+        </SearchSelect>
+        <SearchSelect
           className="h-10 min-w-[160px] rounded-lg border border-input bg-white px-3 text-sm"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -357,7 +358,7 @@ export const Salary = () => {
           <option value="All">All payroll statuses</option>
           <option value="Pending">Pending</option>
           <option value="Paid">Paid</option>
-        </select>
+        </SearchSelect>
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_min(380px,100%)]">

@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -123,22 +124,22 @@ export default function ProductDetailPage() {
           <label className="space-y-2"><span className={labelClass}>SKU</span><input className={inputClass} value={form.sku} onChange={(e) => set('sku', e.target.value)} /></label>
           <label className="space-y-2"><span className={labelClass}>Barcode</span><input className={inputClass} value={form.barcode} onChange={(e) => set('barcode', e.target.value)} /></label>
           <label className="space-y-2"><span className={labelClass}>Group</span><input className={inputClass} value={form.stock_group} onChange={(e) => set('stock_group', e.target.value)} /></label>
-          <label className="space-y-2"><span className={labelClass}>Unit</span><select className={inputClass} value={form.unit} onChange={(e) => set('unit', e.target.value)}>{UNITS.map((unit) => <option key={unit}>{unit}</option>)}</select></label>
+          <label className="space-y-2"><span className={labelClass}>Unit</span><SearchSelect className={inputClass} value={form.unit} onChange={(e) => set('unit', e.target.value)}>{UNITS.map((unit) => <option key={unit}>{unit}</option>)}</SearchSelect></label>
           <label className="space-y-2"><span className={labelClass}>Selling price</span><input type="number" step="any" className={inputClass} value={form.selling_price} onChange={(e) => set('selling_price', e.target.value)} /></label>
           <label className="space-y-2"><span className={labelClass}>Reorder level</span><input type="number" step="any" className={inputClass} value={form.reorder_level} onChange={(e) => set('reorder_level', e.target.value)} /></label>
           <label className="space-y-2"><span className={labelClass}>Reorder quantity</span><input type="number" step="any" className={inputClass} value={form.reorder_qty} onChange={(e) => set('reorder_qty', e.target.value)} /></label>
           <label className="space-y-2"><span className={labelClass}>Minimum stock</span><input type="number" step="any" className={inputClass} value={form.min_stock} onChange={(e) => set('min_stock', e.target.value)} /></label>
           <label className="space-y-2"><span className={labelClass}>Preferred supplier</span>
-            <select className={inputClass} value={form.preferred_supplier_id} onChange={(e) => set('preferred_supplier_id', e.target.value)}>
+            <SearchSelect className={inputClass} value={form.preferred_supplier_id} onChange={(e) => set('preferred_supplier_id', e.target.value)}>
               <option value="">None</option>
               {suppliers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
+            </SearchSelect>
           </label>
           <label className="space-y-2"><span className={labelClass}>Status</span>
-            <select className={inputClass} value={form.status} onChange={(e) => set('status', e.target.value)}>
+            <SearchSelect className={inputClass} value={form.status} onChange={(e) => set('status', e.target.value)}>
               <option value="active">Active</option>
               <option value="archived">Archived</option>
-            </select>
+            </SearchSelect>
           </label>
           <label className="space-y-2 sm:col-span-2"><span className={labelClass}>Notes</span><textarea className={`${inputClass} h-20`} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></label>
           <div className="sm:col-span-2 flex justify-between gap-2">

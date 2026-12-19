@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -49,14 +50,14 @@ export function FieldInput({ field, value, onChange, options = [], disabled = fa
   }
   if (field.type === 'enum' || field.type === 'select') {
     return (
-      <select {...common} value={current} onChange={(e) => onChange(e.target.value)}>
+      <SearchSelect {...common} value={current} onChange={(e) => onChange(e.target.value)}>
         <option value="">Select…</option>
         {options.map((opt) => {
           const optValue = typeof opt === 'string' ? opt : opt.value;
           const optLabel = typeof opt === 'string' ? opt : opt.label;
           return <option key={optValue} value={optValue}>{optLabel}</option>;
         })}
-      </select>
+      </SearchSelect>
     );
   }
   if (field.type === 'datetime') {

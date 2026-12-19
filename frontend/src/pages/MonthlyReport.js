@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { format, parse } from 'date-fns';
@@ -274,7 +275,7 @@ export const MonthlyReport = () => {
               </Label>
               <div className="relative">
                 <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-                <select
+                <SearchSelect
                   id="monthly-report-employee"
                   value={reportEmployeeId}
                   onChange={(e) => setReportEmployeeId(e.target.value)}
@@ -286,7 +287,7 @@ export const MonthlyReport = () => {
                       {emp.name} ({emp.employee_id})
                     </option>
                   ))}
-                </select>
+                </SearchSelect>
               </div>
             </div>
           ) : null}

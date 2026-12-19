@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
@@ -178,7 +179,7 @@ export const GovernmentHolidays = () => {
       <Card className="p-4 sm:p-6">
         <div className="flex flex-wrap items-center gap-3 mb-4">
           <Label htmlFor="year-filter" className="text-sm font-medium text-foreground">Year</Label>
-          <select
+          <SearchSelect
             id="year-filter"
             value={yearFilter}
             onChange={(e) => setYearFilter(Number(e.target.value))}
@@ -187,7 +188,7 @@ export const GovernmentHolidays = () => {
             {[new Date().getFullYear() + 1, new Date().getFullYear(), new Date().getFullYear() - 1].map((y) => (
               <option key={y} value={y}>{y}</option>
             ))}
-          </select>
+          </SearchSelect>
         </div>
 
         {loading ? (

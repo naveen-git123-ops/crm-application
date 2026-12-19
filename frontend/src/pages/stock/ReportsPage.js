@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -62,9 +63,9 @@ export default function ReportsPage() {
     <Card className="p-4 space-y-4 print:shadow-none">
       <div className="flex flex-col lg:flex-row gap-3 lg:items-end justify-between print:hidden">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 flex-1">
-          <select className={inputClass} value={kind} onChange={(e) => { setPage(1); setKind(e.target.value); }} aria-label="Report">
+          <SearchSelect className={inputClass} value={kind} onChange={(e) => { setPage(1); setKind(e.target.value); }} aria-label="Report">
             {REPORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </SearchSelect>
           <input className={inputClass} value={q} onChange={(e) => { setPage(1); setQ(e.target.value); }} placeholder="Search" aria-label="Search report" />
           <input type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
           <input type="date" className={inputClass} value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />

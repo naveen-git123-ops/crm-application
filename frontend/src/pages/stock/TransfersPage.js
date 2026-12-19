@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -113,23 +114,23 @@ export default function TransfersPage() {
         <h2 className="font-semibold mb-3">New transfer</h2>
         <form onSubmit={create} className="space-y-3">
           <label className="space-y-2 block"><span className={labelClass}>From *</span>
-            <select className={inputClass} value={fromId} onChange={(e) => setFromId(e.target.value)} required>
+            <SearchSelect className={inputClass} value={fromId} onChange={(e) => setFromId(e.target.value)} required>
               <option value="">Select</option>
               {warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-            </select>
+            </SearchSelect>
           </label>
           <label className="space-y-2 block"><span className={labelClass}>To *</span>
-            <select className={inputClass} value={toId} onChange={(e) => setToId(e.target.value)} required>
+            <SearchSelect className={inputClass} value={toId} onChange={(e) => setToId(e.target.value)} required>
               <option value="">Select</option>
               {warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-            </select>
+            </SearchSelect>
           </label>
           {lines.map((line, index) => (
             <div key={index} className="grid grid-cols-2 gap-2">
-              <select className={inputClass} value={line.stock_item_id} onChange={(e) => setLines(lines.map((item, i) => i === index ? { ...item, stock_item_id: e.target.value } : item))} aria-label="Product">
+              <SearchSelect className={inputClass} value={line.stock_item_id} onChange={(e) => setLines(lines.map((item, i) => i === index ? { ...item, stock_item_id: e.target.value } : item))} aria-label="Product">
                 <option value="">Product</option>
                 {products.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-              </select>
+              </SearchSelect>
               <input aria-label="Qty" type="number" min="0" step="any" className={inputClass} value={line.quantity} placeholder="Qty" onChange={(e) => setLines(lines.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />
             </div>
           ))}

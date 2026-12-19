@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/components/ui/search-select';
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -200,7 +201,7 @@ function PiezometerAddWizardStep({
 
               <div className="space-y-2">
                 <Label className="text-sm font-medium text-foreground">Is applicable telemetry system?</Label>
-                <select
+                <SearchSelect
                   value={row.telemetry_applicable}
                   onChange={(e) => patchRow({ telemetry_applicable: e.target.value })}
                   className="w-full border border-input rounded-lg px-3 h-11"
@@ -208,7 +209,7 @@ function PiezometerAddWizardStep({
                   <option value="">Select</option>
                   <option value="yes">Yes</option>
                   <option value="no">No</option>
-                </select>
+                </SearchSelect>
               </div>
 
               {row.telemetry_applicable === 'yes' ? (
@@ -217,7 +218,7 @@ function PiezometerAddWizardStep({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium text-foreground">Telemetry company</Label>
-                      <select
+                      <SearchSelect
                         value={row.telemetry_company}
                         onChange={(e) => patchRow({ telemetry_company: e.target.value })}
                         className="w-full border border-input rounded-lg px-3 h-11"
@@ -226,7 +227,7 @@ function PiezometerAddWizardStep({
                         <option value="frinso">FRINSO</option>
                         <option value="ubiqedge">UBIQEDGE</option>
                         <option value="other">Other</option>
-                      </select>
+                      </SearchSelect>
                     </div>
                     {row.telemetry_company === 'other' ? (
                       <div className="space-y-2">
@@ -240,7 +241,7 @@ function PiezometerAddWizardStep({
                     ) : null}
                     <div className="space-y-2 sm:col-span-2">
                       <Label className="text-sm font-medium text-foreground">Telemetry communication via</Label>
-                      <select
+                      <SearchSelect
                         value={row.telemetry_communication_via}
                         onChange={(e) => patchRow({ telemetry_communication_via: e.target.value })}
                         className="w-full border border-input rounded-lg px-3 h-11 max-w-md"
@@ -249,7 +250,7 @@ function PiezometerAddWizardStep({
                         <option value="sim">SIM</option>
                         <option value="wifi">Wi-Fi</option>
                         <option value="ethernet">Ethernet</option>
-                      </select>
+                      </SearchSelect>
                     </div>
                   </div>
 
@@ -259,7 +260,7 @@ function PiezometerAddWizardStep({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-2">
                           <Label className="text-sm font-medium text-foreground">SIM provider</Label>
-                          <select
+                          <SearchSelect
                             value={row.telemetry_sim_provider}
                             onChange={(e) => patchRow({ telemetry_sim_provider: e.target.value })}
                             className="w-full border border-input rounded-lg px-3 h-11"
@@ -270,7 +271,7 @@ function PiezometerAddWizardStep({
                             <option value="bsnl">BSNL</option>
                             <option value="vodafone">Vodafone</option>
                             <option value="other">Other</option>
-                          </select>
+                          </SearchSelect>
                         </div>
                         {row.telemetry_sim_provider === 'other' ? (
                           <div className="space-y-2">
@@ -431,7 +432,7 @@ function PiezometerAddWizardStep({
 
                   <div className="space-y-2">
                     <Label className="text-sm font-medium text-foreground">Is telemetry uploaded previous year?</Label>
-                    <select
+                    <SearchSelect
                       value={row.telemetry_uploaded_previous_year}
                       onChange={(e) => patchRow({ telemetry_uploaded_previous_year: e.target.value })}
                       className="w-full border border-input rounded-lg px-3 h-11 max-w-md"
@@ -439,14 +440,14 @@ function PiezometerAddWizardStep({
                       <option value="">Select</option>
                       <option value="yes">Yes</option>
                       <option value="no">No</option>
-                    </select>
+                    </SearchSelect>
                   </div>
 
                   {row.telemetry_uploaded_previous_year === 'yes' ? (
                     <div className="rounded-md border border-border bg-white p-3 space-y-3">
                       <div className="space-y-2">
                         <Label className="text-sm font-medium text-foreground">Telemetry serial number</Label>
-                        <select
+                        <SearchSelect
                           value={row.telemetry_previous_serial_pick}
                           onChange={(e) => patchRow({ telemetry_previous_serial_pick: e.target.value })}
                           className="w-full border border-input rounded-lg px-3 h-11"
@@ -458,7 +459,7 @@ function PiezometerAddWizardStep({
                             </option>
                           ))}
                           <option value="__manual__">Other (enter manually)</option>
-                        </select>
+                        </SearchSelect>
                       </div>
                       {row.telemetry_previous_serial_pick === '__manual__' ? (
                         <div className="space-y-2">
@@ -473,7 +474,7 @@ function PiezometerAddWizardStep({
 
                       <div className="space-y-2">
                         <Label className="text-sm font-medium text-foreground">If old telemetry data is available</Label>
-                        <select
+                        <SearchSelect
                           value={row.telemetry_previous_data_available}
                           onChange={(e) => patchRow({ telemetry_previous_data_available: e.target.value })}
                           className="w-full border border-input rounded-lg px-3 h-11 max-w-md"
@@ -481,7 +482,7 @@ function PiezometerAddWizardStep({
                           <option value="">Select</option>
                           <option value="yes">Yes</option>
                           <option value="no">No</option>
-                        </select>
+                        </SearchSelect>
                       </div>
 
                       {row.telemetry_previous_data_available === 'yes' ? (
