@@ -383,18 +383,15 @@ function BillDialog({ bill, partyBillCount, customers, attachmentTypes, onClose,
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="outstanding-att-type">Attachment name</Label>
-                <SearchSelect
+                <SearchableSelect
                   id="outstanding-att-type"
                   value={attType}
-                  onChange={(e) => setAttType(e.target.value)}
-                  className="w-full h-10 rounded-md border border-input bg-card px-2 text-sm"
+                  onChange={setAttType}
+                  options={attachmentTypes}
+                  placeholder="Select attachment name"
+                  searchPlaceholder="Search…"
                   data-testid="outstanding-attachment-name"
-                >
-                  <option value="">Select attachment name</option>
-                  {attachmentTypes.map((t) => (
-                    <option key={t.value} value={t.value}>{t.label}</option>
-                  ))}
-                </SearchSelect>
+                />
               </div>
               {attType === 'other' ? (
                 <div className="space-y-1.5">
