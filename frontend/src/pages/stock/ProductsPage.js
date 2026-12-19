@@ -21,11 +21,13 @@ export default function ProductsPage() {
   const isAdmin = isAdminUser(user);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
-  const [groups, setGroups] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [subCategories, setSubCategories] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [q, setQ] = useState('');
-  const [group, setGroup] = useState('');
+  const [category, setCategory] = useState('');
+  const [subCategory, setSubCategory] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [status, setStatus] = useState('active');
   const [availability, setAvailability] = useState('available');
@@ -42,12 +44,13 @@ export default function ProductsPage() {
     setLoading(true);
     try {
       const { data } = await inventoryApi.get('/products', {
-        q: q || undefined, stock_group: group || undefined, warehouse_id: warehouseId || undefined,
+        q: q || undefined, category: category || undefined, sub_category: subCategory || undefined, warehouse_id: warehouseId || undefined,
         status, availability, page, page_size: 25,
       });
       setRows(data.items || []);
       setTotal(data.total || 0);
-      setGroups(data.stock_groups || []);
+      setCategories(data.categories || []);
+      setSubCategories(data.sub_categories || []);
     } catch (err) {
       toast.error(apiError(err, 'Failed to load products'));
     } finally {
@@ -63,7 +66,7 @@ export default function ProductsPage() {
   useEffect(() => {
     const timer = setTimeout(load, 250);
     return () => clearTimeout(timer);
-  }, [q, group, warehouseId, status, availability, page]);
+  }, [q, category, subCategory, warehouseId, status, availability, page]);
 
   const set = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
@@ -130,7 +133,8 @@ export default function ProductsPage() {
       const { data } = await clearProducts();
       toast.success(`Deleted ${data.removed_products} products. You can import the Excel file now.`);
       setPage(1);
-      setGroup('');
+      setCategory('');
+      setSubCategory('');
       load();
     } catch (err) {
       toast.error(apiError(err, 'Failed to delete stock'));
@@ -154,11 +158,15 @@ export default function ProductsPage() {
         <Button onClick={() => setOpen(true)} disabled={deleting || importing}>Add product</Button>
       </div>
       <Card className="p-4 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
           <input className={inputClass} value={q} onChange={(e) => { setPage(1); setQ(e.target.value); }} placeholder="Search name, SKU, barcode" aria-label="Search products" />
-          <select className={inputClass} value={group} onChange={(e) => { setPage(1); setGroup(e.target.value); }} aria-label="Stock group">
-            <option value="">All groups</option>
-            {groups.map((item) => <option key={item} value={item}>{item}</option>)}
+          <select className={inputClass} value={category} onChange={(e) => { setPage(1); setCategory(e.target.value); setSubCategory(''); }} aria-label="Category">
+            <option value="">All categories</option>
+            {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <select className={inputClass} value={subCategory} onChange={(e) => { setPage(1); setSubCategory(e.target.value); }} aria-label="Sub-category">
+            <option value="">All sub-categories</option>
+            {subCategories.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
           <select className={inputClass} value={warehouseId} onChange={(e) => { setPage(1); setWarehouseId(e.target.value); }} aria-label="Warehouse">
             <option value="">All warehouses</option>
@@ -181,7 +189,8 @@ export default function ProductsPage() {
               <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-3 py-3">Product</th>
-                  <th className="px-3 py-3">Group</th>
+                  <th className="px-3 py-3">Category</th>
+                  <th className="px-3 py-3">Sub-category</th>
                   <th className="px-3 py-3">Warehouse</th>
                   <th className="px-3 py-3 text-right">On hand</th>
                   <th className="px-3 py-3 text-right">Avg cost</th>
@@ -196,7 +205,8 @@ export default function ProductsPage() {
                       <Link className="font-medium text-primary hover:underline" to={`/stock-management/products/${row.id}`}>{row.name}</Link>
                       <div className="text-xs text-muted-foreground">{[row.sku, row.item_code].filter(Boolean).join(' · ') || '—'}</div>
                     </td>
-                    <td className="px-3 py-3">{row.stock_group || '—'}</td>
+                    <td className="px-3 py-3">{row.category || '—'}</td>
+                    <td className="px-3 py-3">{row.sub_category || '—'}</td>
                     <td className="px-3 py-3">{row.godown || '—'}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{formatQty(row.quantity)} {row.unit}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{formatMoney(row.rate)}</td>

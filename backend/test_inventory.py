@@ -442,3 +442,24 @@ def test_open_alerts_are_not_duplicated(db):
     ).all()
     assert len(rows) == 1
     assert q(rows[0].suggested_qty) == q(5)
+
+
+def test_group_paths_split_into_separate_category_and_sub_category_options():
+    groups = ['a/b/c/d/e', 'Pumps / Booster / Pump', 'a / B / x', 'Spares']
+    options = inventory.group_filter_options(groups)
+    assert options['categories'] == ['a', 'Pumps', 'Spares']
+    assert options['sub_categories'] == ['b', 'Booster', 'c', 'd', 'e', 'Pump', 'x']
+    narrowed = inventory.group_filter_options(groups, 'A')
+    assert [s.casefold() for s in narrowed['sub_categories']] == ['b', 'c', 'd', 'e', 'x']
+
+
+def test_group_filter_matches_whole_segments_only():
+    assert inventory.group_matches('a/b/c/d/e', sub_category='b')
+    assert inventory.group_matches('a/b/c/d/e', sub_category='B')
+    assert inventory.group_matches('a/b/c/d/e', category='a', sub_category='e')
+    assert not inventory.group_matches('a/b/c/d/e', sub_category='bc')
+    assert not inventory.group_matches('a/bb/c', sub_category='b')
+    assert not inventory.group_matches('a/b/c/d/e', category='b')
+    assert not inventory.group_matches('b/x', sub_category='b')
+    assert inventory.group_matches('Pipe 1/2 inch / Fittings', sub_category='Fittings')
+    assert inventory.split_group_path('Pipe 1/2 inch / Fittings') == ['Pipe 1/2 inch', 'Fittings']

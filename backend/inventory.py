@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -295,6 +296,55 @@ def _page(page: int, page_size: int) -> tuple[int, int]:
     page = max(1, int(page or 1))
     page_size = min(100, max(1, int(page_size or 25)))
     return page, page_size
+
+
+def split_group_path(value: Optional[str]) -> list[str]:
+    """Split a stock group path such as 'a/b/c' or 'a / b / c' into trimmed segments.
+
+    The Tally import joins groups with ' / ', so names containing a bare '/' (for
+    example '1/2 inch') stay whole whenever the path is spaced that way.
+    """
+    text_value = (value or '').strip()
+    if not text_value:
+        return []
+    pattern = r'\s+/\s+' if re.search(r'\s/\s', text_value) else r'/'
+    return [part.strip() for part in re.split(pattern, text_value) if part.strip()]
+
+
+def _distinct_sorted(names) -> list[str]:
+    seen: dict[str, str] = {}
+    for name in names:
+        seen.setdefault(name.casefold(), name)
+    return [seen[key] for key in sorted(seen)]
+
+
+def group_filter_options(group_values, category: Optional[str] = None) -> dict:
+    """Distinct categories (first segment) and sub-categories (remaining segments).
+
+    When a category is chosen, sub-categories only come from paths under it.
+    """
+    wanted = (category or '').strip().casefold()
+    categories, sub_categories = [], []
+    for value in group_values:
+        parts = split_group_path(value)
+        if not parts:
+            continue
+        categories.append(parts[0])
+        if not wanted or parts[0].casefold() == wanted:
+            sub_categories.extend(parts[1:])
+    return {'categories': _distinct_sorted(categories), 'sub_categories': _distinct_sorted(sub_categories)}
+
+
+def group_matches(value: Optional[str], category: Optional[str] = None, sub_category: Optional[str] = None) -> bool:
+    """Case-insensitive exact segment match: category is the first segment, sub-category any later one."""
+    parts = split_group_path(value)
+    category = (category or '').strip().casefold()
+    sub_category = (sub_category or '').strip().casefold()
+    if category and not (parts and parts[0].casefold() == category):
+        return False
+    if sub_category and not any(part.casefold() == sub_category for part in parts[1:]):
+        return False
+    return True
 
 
 def negative_allowed(db: Session) -> bool:
@@ -815,6 +865,8 @@ def product_dict(item) -> dict:
         'sku': item.sku,
         'barcode': item.barcode,
         'stock_group': item.stock_group,
+        'category': (split_group_path(item.stock_group) or [None])[0],
+        'sub_category': ' / '.join(split_group_path(item.stock_group)[1:]) or None,
         'unit': item.unit or 'Nos',
         'hsn_code': item.hsn_code,
         'godown': item.godown,
@@ -2220,6 +2272,8 @@ def mount_inventory_routes(api_router: APIRouter):
     def list_products(
         q: Optional[str] = None,
         stock_group: Optional[str] = None,
+        category: Optional[str] = None,
+        sub_category: Optional[str] = None,
         warehouse_id: Optional[str] = None,
         status: Optional[str] = Query('active'),
         availability: Optional[str] = Query('all'),
@@ -2241,6 +2295,14 @@ def mount_inventory_routes(api_router: APIRouter):
             ))
         if stock_group:
             query = query.filter(StockItem.stock_group == stock_group)
+        all_groups = [
+            value for (value,) in db.query(StockItem.stock_group).filter(
+                StockItem.stock_group.isnot(None), StockItem.stock_group != '',
+            ).distinct().order_by(StockItem.stock_group.asc()).all()
+        ]
+        if (category and category.strip()) or (sub_category and sub_category.strip()):
+            matching = [value for value in all_groups if group_matches(value, category, sub_category)]
+            query = query.filter(StockItem.stock_group.in_(matching))
         if warehouse_id:
             ids = db.query(BalanceModel.stock_item_id).filter(BalanceModel.warehouse_id == warehouse_id)
             query = query.filter(StockItem.id.in_(ids))
@@ -2256,12 +2318,11 @@ def mount_inventory_routes(api_router: APIRouter):
         total = query.count()
         page, page_size = _page(page, page_size)
         rows = query.order_by(StockItem.name.asc()).offset((page - 1) * page_size).limit(page_size).all()
-        groups = [
-            value for (value,) in db.query(StockItem.stock_group).filter(
-                StockItem.stock_group.isnot(None), StockItem.stock_group != '',
-            ).distinct().order_by(StockItem.stock_group.asc()).all()
-        ]
-        return {'items': [product_dict(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size, 'stock_groups': groups}
+        options = group_filter_options(all_groups, category)
+        return {
+            'items': [product_dict(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size,
+            'stock_groups': all_groups, **options,
+        }
 
     @api_router.post('/inventory/products')
     def post_product(body: ProductIn, current_user: UserModel = Depends(require_stock_management), db: Session = Depends(get_db)):
