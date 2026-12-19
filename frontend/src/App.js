@@ -10,6 +10,7 @@ import { Login } from '@/pages/Login';
 import { Dashboard } from '@/pages/Dashboard';
 import { Employees } from '@/pages/Employees';
 import { Customers } from '@/pages/Customers';
+import { Outstanding } from '@/pages/Outstanding';
 import { Tasks } from '@/pages/Tasks';
 import { Attendance } from '@/pages/Attendance';
 import { MonthlyReport } from '@/pages/MonthlyReport';
@@ -85,6 +86,15 @@ function App() {
                   element={
                     <ProtectedRoute requiredPermission="customers">
                       <Customers />
+                    </ProtectedRoute>
+                  }
+                />
+
+                <Route
+                  path="/outstanding"
+                  element={
+                    <ProtectedRoute requiredPermission="outstanding">
+                      <Outstanding />
                     </ProtectedRoute>
                   }
                 />

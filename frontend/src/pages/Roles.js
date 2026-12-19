@@ -21,6 +21,7 @@ const PERMISSION_LABELS = {
   dashboard: 'Dashboard',
   leads: 'Leads',
   customers: 'Customers',
+  outstanding: 'Outstanding',
   'cgw-flow-metre': 'CGWA',
   employees: 'Employees',
   attendance: 'Attendance',
@@ -46,7 +47,7 @@ const PERMISSION_LABELS = {
 
 const PERMISSION_GROUPS = [
   { label: 'Overview', keys: ['dashboard'] },
-  { label: 'CRM', keys: ['leads', 'customers', 'business-potential', 'bpo-desk', 'bpo-site-visit', 'tasks'] },
+  { label: 'CRM', keys: ['leads', 'customers', 'outstanding', 'business-potential', 'bpo-desk', 'bpo-site-visit', 'tasks'] },
   { label: 'CGWA', keys: ['cgw-flow-metre'], hint: 'One checkbox unlocks Create CGWA, My Drafts, and View CGWA.' },
   { label: 'Employee', keys: ['attendance', 'monthly-report', 'leaves'] },
   { label: 'HR', keys: ['employees', 'holidays', 'idcards', 'documents'] },

@@ -2099,7 +2099,7 @@ _safe_migrate(migrate_cgw_flow_metres_wizard_draft_json)
 DEFAULT_PERMISSION_KEYS = [
     "dashboard", "leads", "employees", "attendance", "monthly-report", "leaves", "expenses",
     "roles", "workspace", "idcards", "documents", "settings", "holidays", "tasks", "customers",
-    "cgw-flow-metre", "stock-management", "business-potential",
+    "outstanding", "cgw-flow-metre", "stock-management", "business-potential",
     "bpo-desk", "bpo-site-visit",
     "service-maintenance", "service-maintenance-edit", "service-maintenance-coordinate", "service-maintenance-manage",
 ]
@@ -16108,6 +16108,8 @@ mount_inventory_routes(api_router)
 import service_maintenance  # noqa: E402
 from service_routes import mount_service_routes  # noqa: E402
 service_maintenance.setup(Base)  # svc_* tables are created by create_all below
+import outstanding  # noqa: E402
+outstanding.setup(Base)  # outstanding_* tables are created by create_all below
 
 
 def create_task_for_service_assignment(db: Session, svc, actor) -> Optional[TaskModel]:
@@ -16180,6 +16182,7 @@ def create_task_for_service_assignment(db: Session, svc, actor) -> Optional[Task
 
 service_maintenance.ASSIGNMENT_HOOKS.append(create_task_for_service_assignment)
 mount_service_routes(api_router)
+outstanding.mount_outstanding_routes(api_router)
 try:
     Base.metadata.create_all(bind=engine)
     ensure_inventory_schema(engine)

@@ -3515,6 +3515,29 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
     if (!isViewScreen || !hasCgwAccess) return null;
     return (
       <>
+        <div className="relative w-40 sm:w-56 lg:w-72">
+          <Label htmlFor="cgw-search-all" className="sr-only">Search CGWA records</Label>
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" aria-hidden="true" />
+          <Input
+            id="cgw-search-all"
+            type="search"
+            autoComplete="off"
+            placeholder="Search customer, CGWA ID, NOC…"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9 pr-9 h-9 sm:h-10 text-sm [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {searchTerm ? (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Clear search"
+              className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
         <SearchSelect
           value={nocValidUptoFilter}
           onChange={(e) => setNocValidUptoFilter(e.target.value)}
@@ -3635,6 +3658,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
   }, [
     isViewScreen,
     hasCgwAccess,
+    searchTerm,
     nocValidUptoFilter,
     telemValidToFilter,
     showColumnFilter,
@@ -3697,7 +3721,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
   }
 
   return (
-    <div className="space-y-6" data-testid={isCreateScreen ? 'create-cgwa-page' : isDraftsScreen ? 'my-cgwa-drafts-page' : 'view-cgwa-page'}>
+    <div className={cn(isViewScreen ? 'space-y-3 md:space-y-0 -mt-[11px] sm:-mt-[19px] lg:-mt-[27px]' : 'space-y-6')} data-testid={isCreateScreen ? 'create-cgwa-page' : isDraftsScreen ? 'my-cgwa-drafts-page' : 'view-cgwa-page'}>
       {isCreateScreen && canCreateCgw && (
         <Card className="overflow-clip">
               <form
@@ -4776,31 +4800,8 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
 
       {isViewScreen && (
         <>
-      <Card className="p-4 sm:p-5">
-        <div className="relative">
-          <Label htmlFor="cgw-search-all" className="sr-only">Search CGWA records</Label>
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" aria-hidden="true" />
-          <Input
-            id="cgw-search-all"
-            type="search"
-            autoComplete="off"
-            placeholder="Search customer, CGWA ID, NOC, location…"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10 pr-10 h-12 md:h-10 text-base md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
-          />
-          {searchTerm ? (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
-              aria-label="Clear search"
-              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-        <div className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1 md:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Quick filters">
+      <Card className="p-4 sm:p-5 md:hidden">
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 md:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Quick filters">
           {[
             { label: 'All', active: !nocValidUptoFilter && !telemValidToFilter, apply: () => { setNocValidUptoFilter(''); setTelemValidToFilter(''); } },
             { label: 'NOC expired', active: nocValidUptoFilter === 'expired' && !telemValidToFilter, apply: () => { setNocValidUptoFilter('expired'); setTelemValidToFilter(''); } },
@@ -4822,10 +4823,10 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
             </button>
           ))}
         </div>
-        <p className="sr-only" role="status" aria-live="polite">
-          {filteredItems.length} {filteredItems.length === 1 ? 'record' : 'records'} found
-        </p>
       </Card>
+      <p className="sr-only" role="status" aria-live="polite">
+        {filteredItems.length} {filteredItems.length === 1 ? 'record' : 'records'} found
+      </p>
 
       {isAdminUser(user) && SHOW_CGW_DIGEST_EMAIL_SECTION && (
         <Card className="rounded-lg border border-border bg-white p-4 sm:p-5 shadow-sm">
@@ -4907,7 +4908,7 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
             ))}
           </div>
           <div
-            className="table-scroll hidden md:block overflow-x-auto overflow-y-scroll h-[calc(100vh-240px)] min-h-[400px] max-h-[calc(100vh-240px)] scrollbar-thin"
+            className="table-scroll hidden md:block overflow-x-auto overflow-y-scroll h-[calc(100vh-240px)] lg:h-[calc(100vh-170px)] min-h-[400px] max-h-[calc(100vh-240px)] lg:max-h-[calc(100vh-170px)] scrollbar-thin"
             style={{ scrollbarWidth: 'auto' }}
             tabIndex={0}
             role="region"

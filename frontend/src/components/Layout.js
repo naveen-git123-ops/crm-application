@@ -21,6 +21,7 @@ import {
   Target,
   CheckSquare,
   MapPin,
+  HandCoins,
   Droplets,
   Eye,
   FileClock,
@@ -210,6 +211,7 @@ export const Layout = () => {
       items: [
         { icon: Target, label: 'Leads', path: '/leads', permission: 'leads' },
         { icon: BookOpen, label: 'Create Ledger', path: '/customers', permission: 'customers' },
+        { icon: HandCoins, label: 'Outstanding', path: '/outstanding', permission: 'outstanding' },
         { icon: TrendingUp, label: 'Business Potential', path: '/business-potential', permission: 'business-potential' },
         { icon: Phone, label: 'BPO Desk', path: '/bpo-desk', permission: 'bpo-desk' },
         { icon: MapPin, label: 'BPO Site Visit', path: '/bpo-site-visit', permission: 'bpo-site-visit' },
