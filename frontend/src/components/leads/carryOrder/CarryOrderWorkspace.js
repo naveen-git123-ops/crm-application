@@ -4009,6 +4009,7 @@ function ModuleOfferFollowUp({
   const [offerRevisionUploadingId, setOfferRevisionUploadingId] = React.useState(null);
   const [offerRevisionProofUploadingId, setOfferRevisionProofUploadingId] = React.useState(null);
   const [sendOfferRevisionId, setSendOfferRevisionId] = React.useState(null);
+  const [sendOfferMode, setSendOfferMode] = React.useState('edit');
   const [followUpUploadingIdx, setFollowUpUploadingIdx] = React.useState(null);
   const [followUpDraft, setFollowUpDraft] = React.useState(() => ({
     date: new Date().toISOString().slice(0, 10),
@@ -4547,17 +4548,37 @@ function ModuleOfferFollowUp({
               </td>
               {(canEdit && isOfferStep) || isFollowUp ? (
                 <td className="p-2 align-top">
+                  <div className="flex flex-col items-start gap-1">
+                  {canEdit ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 text-xs"
+                      disabled={parentSaving}
+                      onClick={() => {
+                        setSendOfferMode('edit');
+                        setSendOfferRevisionId(rev.id);
+                      }}
+                    >
+                      Edit template
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     className="h-8 text-xs border-indigo-200 text-indigo-800 hover:bg-indigo-50"
                     disabled={parentSaving}
-                    onClick={() => setSendOfferRevisionId(rev.id)}
+                    onClick={() => {
+                      setSendOfferMode('send');
+                      setSendOfferRevisionId(rev.id);
+                    }}
                   >
                     <Send className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                    Send offer
+                    Send this offer
                   </Button>
+                  </div>
                   {rev.last_offer_email?.sent_at ? (
                     <p className="mt-1 text-[10px] text-muted-foreground max-w-[140px]">
                       Sent {String(rev.last_offer_email.sent_at).slice(0, 10)}
@@ -4772,6 +4793,55 @@ function ModuleOfferFollowUp({
               )}
               Record {offerRevisionLabel(nextRevIndex)}
             </Button>
+          </div>
+        )}
+
+        {((canEdit && isOfferStep) || isFollowUp) && (
+          <div className="rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Offer letter</p>
+            {revisions.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Record the offer first. Then edit the offer template and send that same offer to the client.
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Edit the template for {revisions[revisions.length - 1]?.offer_no || 'the latest offer'}, save it, and send the same offer as it is.
+                  {revisionAttachments(revisions[revisions.length - 1]).length
+                    ? ' An attached offer file can also be sent unchanged.'
+                    : ''}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {canEdit ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={parentSaving}
+                      onClick={() => {
+                        setSendOfferMode('edit');
+                        setSendOfferRevisionId(revisions[revisions.length - 1].id);
+                      }}
+                    >
+                      Edit offer template
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                    disabled={parentSaving}
+                    onClick={() => {
+                      setSendOfferMode('send');
+                      setSendOfferRevisionId(revisions[revisions.length - 1].id);
+                    }}
+                  >
+                    <Send className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    Send this offer
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -5088,6 +5158,7 @@ function ModuleClosedLost({ payload, setPayload, canEdit }) {
         revisionId={sendOfferRevisionId}
         apiBase={apiBase}
         authHeader={authHeader}
+        mode={sendOfferMode}
         onSent={(data) => {
           if (Array.isArray(data?.offer_revisions)) {
             const nextPayload = { ...payload, offer_revisions: data.offer_revisions };

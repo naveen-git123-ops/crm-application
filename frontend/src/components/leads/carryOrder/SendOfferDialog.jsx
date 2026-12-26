@@ -41,9 +41,11 @@ export function SendOfferDialog({
   apiBase,
   authHeader,
   onSent,
+  mode = 'edit',
 }) {
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [templates, setTemplates] = useState([]);
   const [templateId, setTemplateId] = useState('motor');
@@ -52,6 +54,9 @@ export function SendOfferDialog({
   const [ccEmail, setCcEmail] = useState('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [attachments, setAttachments] = useState([]);
+  const [saved, setSaved] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const inputClass = 'h-9 text-sm';
   const textareaClass =
@@ -60,22 +65,26 @@ export function SendOfferDialog({
   const loadDraft = async (tid) => {
     if (!leadId || !revisionId) return;
     setLoading(true);
+    setLoadError('');
     try {
       const { data } = await axios.post(
         `${apiBase}/leads/${leadId}/offer-letter/draft`,
-        { revision_id: revisionId, template_id: tid },
+        { revision_id: revisionId, template_id: tid || templateId || 'motor' },
         { headers: authHeader() },
       );
       setFields(data.fields);
-      setTemplateId(data.fields?.template_id || tid);
+      setTemplateId(data.fields?.template_id || tid || 'motor');
       setToEmail(data.to_email || '');
-      setCcEmail(data.sender_email || '');
+      setCcEmail(data.cc_email || data.sender_email || '');
       setSubject(data.subject || '');
       setMessage(data.message || '');
+      setAttachments(Array.isArray(data.attachments) ? data.attachments : []);
+      setSaved(Boolean(data.saved));
       if (Array.isArray(data.templates)) setTemplates(data.templates);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Could not load the offer draft'));
-      onOpenChange?.(false);
+      const messageText = getApiErrorMessage(err, 'Could not load the offer draft');
+      setLoadError(messageText);
+      toast.error(messageText);
     } finally {
       setLoading(false);
     }
@@ -98,7 +107,7 @@ export function SendOfferDialog({
           ]);
         }
       }
-      if (active) await loadDraft(templateId || 'motor');
+      if (active) await loadDraft(null);
     })();
     return () => {
       active = false;
@@ -138,8 +147,34 @@ export function SendOfferDialog({
     }
   };
 
-  const sendOffer = async () => {
+  const saveTemplate = async () => {
     if (!fields) return;
+    setSaving(true);
+    try {
+      const { data } = await axios.post(
+        `${apiBase}/leads/${leadId}/offer-letter/save`,
+        {
+          revision_id: revisionId,
+          fields,
+          to_email: toEmail.trim() || null,
+          cc_email: ccEmail.trim() || null,
+          subject,
+          message,
+        },
+        { headers: authHeader() },
+      );
+      setSaved(true);
+      toast.success(data?.message || 'Offer template saved');
+      onSent?.(data);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not save the offer template'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sendOffer = async (asAttached = false) => {
+    if (!asAttached && !fields) return;
     if (!String(toEmail || '').trim() || !String(toEmail).includes('@')) {
       toast.error('Enter a valid client email');
       return;
@@ -150,11 +185,12 @@ export function SendOfferDialog({
         `${apiBase}/leads/${leadId}/offer-letter/send`,
         {
           revision_id: revisionId,
-          fields,
+          fields: asAttached ? null : fields,
           to_email: toEmail.trim(),
           cc_email: ccEmail.trim() || null,
           subject,
           message,
+          send_attached: asAttached,
         },
         { headers: authHeader() },
       );
@@ -172,13 +208,20 @@ export function SendOfferDialog({
     <Dialog open={open} onOpenChange={(next) => { if (!sending) onOpenChange?.(next); }}>
       <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto" hideClose={sending}>
         <DialogHeader>
-          <DialogTitle>Send offer to client</DialogTitle>
+          <DialogTitle>{mode === 'send' ? 'Send this offer' : 'Edit offer template'}</DialogTitle>
         </DialogHeader>
 
-        {loading || !fields ? (
+        {loading || (!fields && !loadError) ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             Preparing offer draft…
+          </div>
+        ) : loadError && !fields ? (
+          <div className="space-y-3 py-10 text-center">
+            <p className="text-sm text-rose-700">{loadError}</p>
+            <Button type="button" variant="outline" onClick={() => loadDraft(templateId || 'motor')}>
+              Try again
+            </Button>
           </div>
         ) : (
           <div className="space-y-4">
@@ -469,14 +512,42 @@ export function SendOfferDialog({
               </Field>
             </section>
 
+            {saved ? (
+              <p className="text-xs text-emerald-700">This saved offer template will be sent as it is unless you change it.</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">Edit the template, save it, then send the same offer.</p>
+            )}
+
+            {attachments.length ? (
+              <div className="rounded-lg border border-border px-3 py-2">
+                <p className="text-xs font-semibold text-foreground">Attached offer file</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {attachments.map((file) => file.file_name || 'Offer attachment').join(', ')}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-2 h-8 text-xs"
+                  disabled={sending || saving}
+                  onClick={() => sendOffer(true)}
+                >
+                  Send attached offer as it is
+                </Button>
+              </div>
+            ) : null}
+
             <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
-              <Button type="button" variant="outline" disabled={sending || previewing} onClick={previewPdf}>
+              <Button type="button" variant="outline" disabled={sending || saving || previewing} onClick={previewPdf}>
                 {previewing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Eye className="mr-1.5 h-4 w-4" />}
                 Preview PDF
               </Button>
-              <Button type="button" disabled={sending} onClick={sendOffer}>
+              <Button type="button" variant="outline" disabled={sending || saving} onClick={saveTemplate}>
+                {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+                {saving ? 'Saving…' : 'Save template'}
+              </Button>
+              <Button type="button" disabled={sending || saving} onClick={() => sendOffer(false)}>
                 {sending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
-                {sending ? 'Sending…' : 'Convert to PDF & send'}
+                {sending ? 'Sending…' : 'Send this offer'}
               </Button>
             </div>
           </div>

@@ -11,6 +11,7 @@ import json
 import re
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -117,20 +118,31 @@ class OfferLetterFields(BaseModel):
 
 class OfferLetterDraftRequest(BaseModel):
     revision_id: str
-    template_id: str
+    template_id: Optional[str] = None
 
 
 class OfferLetterPreviewRequest(BaseModel):
     fields: OfferLetterFields
 
 
-class OfferLetterSendRequest(BaseModel):
+class OfferLetterSaveRequest(BaseModel):
     revision_id: str
     fields: OfferLetterFields
+    to_email: Optional[str] = None
+    cc_email: Optional[str] = None
+    subject: Optional[str] = None
+    message: Optional[str] = None
+
+
+class OfferLetterSendRequest(BaseModel):
+    revision_id: str
+    fields: Optional[OfferLetterFields] = None
     to_email: str
     cc_email: Optional[str] = None
     subject: Optional[str] = None
     message: Optional[str] = None
+    send_attached: bool = False
+    attachment_id: Optional[str] = None
 
 
 # ---------------------------------------------------------------- helpers
@@ -566,6 +578,71 @@ def _safe_filename(offer_no: str, template_id: str) -> str:
     return f'{base}.pdf'
 
 
+def _saved_offer_letter(revision: dict) -> Optional[dict]:
+    saved = revision.get('offer_letter') if isinstance(revision, dict) else None
+    return saved if isinstance(saved, dict) else None
+
+
+def _revision_offer_files(revision: dict) -> List[dict]:
+    rows = revision.get('attachments') if isinstance(revision.get('attachments'), list) else []
+    files = [row for row in rows if isinstance(row, dict) and str(row.get('file_url') or row.get('url') or '').strip()]
+    if not files and isinstance(revision.get('attachment'), dict) and revision['attachment'].get('file_url'):
+        files = [revision['attachment']]
+    return files
+
+
+def _file_mime(filename: str) -> str:
+    lower = str(filename or '').lower()
+    if lower.endswith('.pdf'):
+        return 'application/pdf'
+    if lower.endswith('.png'):
+        return 'image/png'
+    if lower.endswith('.jpg') or lower.endswith('.jpeg'):
+        return 'image/jpeg'
+    if lower.endswith('.webp'):
+        return 'image/webp'
+    if lower.endswith('.doc'):
+        return 'application/msword'
+    if lower.endswith('.docx'):
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    if lower.endswith('.xls'):
+        return 'application/vnd.ms-excel'
+    if lower.endswith('.xlsx'):
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    return 'application/octet-stream'
+
+
+def _read_offer_file_bytes(file_url: str) -> bytes:
+    from urllib.parse import urlparse
+    from server import S3_BUCKET_NAME, USE_S3, s3_client
+
+    url = str(file_url or '').strip()
+    if not url:
+        raise HTTPException(status_code=400, detail='Offer file is missing')
+    if USE_S3 and s3_client and S3_BUCKET_NAME and S3_BUCKET_NAME in url:
+        key = (urlparse(url).path or '').lstrip('/')
+        if not key:
+            raise HTTPException(status_code=400, detail='Could not read the attached offer file')
+        obj = s3_client.get_object(Bucket=S3_BUCKET_NAME, Key=key)
+        return obj['Body'].read()
+    path = Path(url)
+    if path.exists() and path.is_file():
+        return path.read_bytes()
+    raise HTTPException(status_code=503, detail='Could not read the attached offer file')
+
+
+def _store_offer_letter(revision: dict, fields: OfferLetterFields, to_email: str, cc_email: Optional[str], subject: str, message: str) -> dict:
+    revision['offer_letter'] = {
+        'fields': fields.model_dump(),
+        'to_email': to_email or '',
+        'cc_email': cc_email or '',
+        'subject': subject or '',
+        'message': message or '',
+        'updated_at': datetime.now().isoformat(),
+    }
+    return revision
+
+
 # ---------------------------------------------------------------- prefill
 
 def prefill_fields(lead, revision: dict, template_id: str, sender_name: str, sender_email: str, customer=None) -> OfferLetterFields:
@@ -731,7 +808,9 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
         lead = db.query(LeadModel).filter(LeadModel.id == lead_id).first()
         if not lead:
             raise HTTPException(status_code=404, detail='Lead not found')
-        if body.template_id not in {t['id'] for t in TEMPLATES}:
+        template_ids = {t['id'] for t in TEMPLATES}
+        requested_template = str(body.template_id or '').strip().lower() or None
+        if requested_template and requested_template not in template_ids:
             raise HTTPException(status_code=400, detail='Unknown template')
         payload = _parse_workflow_payload_raw(lead.workflow_payload) or {}
         revisions = payload.get('offer_revisions') if isinstance(payload.get('offer_revisions'), list) else []
@@ -742,8 +821,15 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
         if lead.customer_id:
             customer = db.query(CustomerModel).filter(CustomerModel.id == lead.customer_id).first()
         sender_name, sender_email = _lead_sender_identity(db, lead, current_user)
-        fields = prefill_fields(lead, revision, body.template_id, sender_name, sender_email, customer)
-        to_email = str(lead.email or '').strip()
+        saved = _saved_offer_letter(revision) or {}
+        saved_fields = saved.get('fields') if isinstance(saved.get('fields'), dict) else None
+        saved_template = str((saved_fields or {}).get('template_id') or '').strip().lower()
+        use_saved = bool(saved_fields) and (requested_template is None or requested_template == saved_template)
+        if use_saved:
+            fields = OfferLetterFields(**saved_fields)
+        else:
+            fields = prefill_fields(lead, revision, requested_template or 'motor', sender_name, sender_email, customer)
+        to_email = str(saved.get('to_email') or lead.email or '').strip()
         if not to_email or '@' not in to_email:
             for c in _parse_contacts(lead.contacts):
                 em = str(c.get('email') or '').strip()
@@ -752,17 +838,69 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
                     break
         if (not to_email or '@' not in to_email) and lead.customer_id:
             to_email = _customer_best_email(db, lead.customer_id, None) or ''
-        subject = f"Offer {fields.offer_no or ''} — {fields.client_name or lead.company or 'client'}".strip(' —')
+        subject = str(saved.get('subject') or '').strip() or f"Offer {fields.offer_no or ''} — {fields.client_name or lead.company or 'client'}".strip(' —')
+        message = str(saved.get('message') or '').strip() or (
+            f"Dear Sir/Madam,\n\nPlease find attached our offer {fields.offer_no or ''}.\n\n"
+            f"Regards,\n{sender_name}\n{COMPANY['name']}"
+        )
         return {
             'fields': fields.model_dump(),
             'to_email': to_email,
+            'cc_email': str(saved.get('cc_email') or sender_email or '').strip(),
             'subject': subject,
-            'message': (
-                f"Dear Sir/Madam,\n\nPlease find attached our offer {fields.offer_no or ''}.\n\n"
-                f"Regards,\n{sender_name}\n{COMPANY['name']}"
-            ),
+            'message': message,
+            'saved': use_saved,
+            'attachments': [
+                {
+                    'id': row.get('id'),
+                    'file_name': row.get('file_name') or row.get('name') or 'Offer attachment',
+                    'file_url': row.get('file_url') or row.get('url'),
+                    'source': row.get('source') or '',
+                }
+                for row in _revision_offer_files(revision)
+            ],
             'sender_name': sender_name,
             'sender_email': sender_email,
+            'templates': TEMPLATES,
+        }
+
+    @api_router.post('/leads/{lead_id}/offer-letter/save')
+    def save_offer_letter(
+        lead_id: str,
+        body: OfferLetterSaveRequest,
+        current_user: UserModel = Depends(require_leads_access),
+        db: Session = Depends(get_db),
+    ):
+        lead = db.query(LeadModel).filter(LeadModel.id == lead_id).first()
+        if not lead:
+            raise HTTPException(status_code=404, detail='Lead not found')
+        if not can_edit_lead(lead, current_user, db):
+            raise HTTPException(status_code=403, detail='You can only edit offers for leads you work on')
+        if body.fields.template_id not in {t['id'] for t in TEMPLATES}:
+            raise HTTPException(status_code=400, detail='Unknown template')
+        payload = _parse_workflow_payload_raw(lead.workflow_payload) or {}
+        revisions = payload.get('offer_revisions') if isinstance(payload.get('offer_revisions'), list) else []
+        rev_idx = next((i for i, r in enumerate(revisions) if isinstance(r, dict) and str(r.get('id')) == str(body.revision_id)), -1)
+        if rev_idx < 0:
+            raise HTTPException(status_code=404, detail='Offer revision not found — record the offer in the log first')
+        rev = dict(revisions[rev_idx])
+        _store_offer_letter(
+            rev,
+            body.fields,
+            str(body.to_email or '').strip(),
+            str(body.cc_email or '').strip() or None,
+            str(body.subject or '').strip(),
+            str(body.message or '').strip(),
+        )
+        revisions[rev_idx] = rev
+        payload['offer_revisions'] = revisions
+        lead.workflow_payload = _serialize_workflow_payload(payload)
+        lead.updated_at = datetime.now()
+        db.commit()
+        return {
+            'message': 'Offer template saved',
+            'revision': rev,
+            'offer_revisions': revisions,
         }
 
     @api_router.post('/leads/{lead_id}/offer-letter/preview')
@@ -809,20 +947,54 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
         if rev_idx < 0:
             raise HTTPException(status_code=404, detail='Offer revision not found — record the offer in the log first')
 
-        try:
-            pdf = build_offer_pdf(body.fields)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        filename = _safe_filename(body.fields.offer_no, body.fields.template_id)
-        file_url = upload_to_s3(pdf, f'offer_{uuid.uuid4().hex}.pdf', folder='lead_offer_letters')
-        if not file_url:
-            raise HTTPException(status_code=503, detail='Could not store the generated PDF. Try again in a moment.')
-
         sender_name, sender_email = _lead_sender_identity(db, lead, current_user)
-        subject = str(body.subject or '').strip() or f"Offer {body.fields.offer_no} — {body.fields.client_name or lead.company}"
+        rev = dict(revisions[rev_idx])
+        attachment = None
+        if body.send_attached:
+            files = _revision_offer_files(rev)
+            chosen = None
+            if body.attachment_id:
+                chosen = next((row for row in files if str(row.get('id') or '') == str(body.attachment_id)), None)
+            if chosen is None:
+                chosen = next((row for row in reversed(files) if str(row.get('source') or '') != 'offer_letter_email'), None)
+            if chosen is None and files:
+                chosen = files[-1]
+            if not chosen:
+                raise HTTPException(status_code=400, detail='Attach the offer file first, then send that same offer')
+            file_url = str(chosen.get('file_url') or chosen.get('url') or '').strip()
+            filename = str(chosen.get('file_name') or chosen.get('name') or 'offer').strip() or 'offer'
+            pdf = _read_offer_file_bytes(file_url)
+            mime = str(chosen.get('file_type') or '').strip() or _file_mime(filename)
+        else:
+            if body.fields is None:
+                raise HTTPException(status_code=400, detail='Edit the offer template before sending')
+            try:
+                pdf = build_offer_pdf(body.fields)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            filename = _safe_filename(body.fields.offer_no, body.fields.template_id)
+            mime = 'application/pdf'
+            file_url = upload_to_s3(pdf, f'offer_{uuid.uuid4().hex}.pdf', folder='lead_offer_letters')
+            if not file_url:
+                raise HTTPException(status_code=503, detail='Could not store the generated PDF. Try again in a moment.')
+            attachment = {
+                'id': str(uuid.uuid4()),
+                'file_url': file_url,
+                'file_name': filename,
+                'file_type': 'application/pdf',
+                'file_size': len(pdf),
+                'uploaded_by_name': sender_name,
+                'uploaded_at': datetime.now().isoformat(),
+                'source': 'offer_letter_email',
+                'template_id': body.fields.template_id,
+                'sent_to': to_email,
+            }
+
+        offer_no = (body.fields.offer_no if body.fields else '') or rev.get('offer_no') or ''
+        client_name = (body.fields.client_name if body.fields else '') or lead.company
+        subject = str(body.subject or '').strip() or f"Offer {offer_no} — {client_name}".strip(' —')
         message = str(body.message or '').strip() or (
-            f"Dear Sir/Madam,\n\nPlease find attached our offer {body.fields.offer_no}.\n\n"
+            f"Dear Sir/Madam,\n\nPlease find attached our offer {offer_no}.\n\n"
             f"Regards,\n{sender_name}\n{COMPANY['name']}"
         )
         html_body = (
@@ -845,34 +1017,33 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
             reply_to=sender_email or None,
             cc=cc or None,
             from_name=sender_name,
-            attachments=[(filename, pdf, 'application/pdf')],
+            attachments=[(filename, pdf, mime)],
         )
         if not ok:
             raise HTTPException(status_code=503, detail=err or 'Could not send the email. Check SMTP settings on the server.')
 
-        attachment = {
-            'id': str(uuid.uuid4()),
-            'file_url': file_url,
-            'file_name': filename,
-            'file_type': 'application/pdf',
-            'file_size': len(pdf),
-            'uploaded_by_name': sender_name,
-            'uploaded_at': datetime.now().isoformat(),
-            'source': 'offer_letter_email',
-            'template_id': body.fields.template_id,
-            'sent_to': to_email,
-        }
-        rev = dict(revisions[rev_idx])
-        atts = list(rev.get('attachments') or [])
-        atts.append(attachment)
-        rev['attachments'] = atts
+        if attachment:
+            atts = list(rev.get('attachments') or [])
+            atts.append(attachment)
+            rev['attachments'] = atts
+        if body.fields is not None:
+            _store_offer_letter(
+                rev,
+                body.fields,
+                to_email,
+                str(body.cc_email or '').strip() or None,
+                subject,
+                message,
+            )
         rev['last_offer_email'] = {
             'to': to_email,
             'subject': subject,
             'sent_at': datetime.now().isoformat(),
             'sent_by': sender_name,
-            'template_id': body.fields.template_id,
+            'template_id': body.fields.template_id if body.fields else 'attached',
             'file_url': file_url,
+            'file_name': filename,
+            'sent_as_attached': bool(body.send_attached),
         }
         revisions[rev_idx] = rev
         payload['offer_revisions'] = revisions
