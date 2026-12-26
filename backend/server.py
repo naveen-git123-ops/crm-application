@@ -35,6 +35,8 @@ import time
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.base import MIMEBase
+from email import encoders
 from email.utils import formataddr
 import boto3
 from botocore.exceptions import ClientError
@@ -2100,7 +2102,7 @@ DEFAULT_PERMISSION_KEYS = [
     "dashboard", "leads", "employees", "attendance", "monthly-report", "leaves", "expenses",
     "roles", "workspace", "idcards", "documents", "settings", "holidays", "tasks", "customers",
     "outstanding", "cgw-flow-metre", "stock-management", "business-potential",
-    "bpo-desk", "bpo-site-visit",
+    "bpo-desk", "bpo-site-visit", "operations",
     "service-maintenance", "service-maintenance-edit", "service-maintenance-coordinate", "service-maintenance-manage",
 ]
 
@@ -13617,8 +13619,13 @@ def _coalesce_workflow_section(stored_sec, incoming_sec) -> dict:
     incoming_sec = incoming_sec if isinstance(incoming_sec, dict) else {}
     merged = {**stored_sec, **incoming_sec}
     for key, stored_val in stored_sec.items():
-        incoming_val = incoming_sec.get(key, None)
-        empty_incoming = incoming_val in (None, '', [], {})
+        if key not in incoming_sec:
+            continue
+        incoming_val = incoming_sec.get(key)
+        # An explicit empty list is a real clear, e.g. the last stock row was deleted.
+        if isinstance(incoming_val, list):
+            continue
+        empty_incoming = incoming_val in (None, '')
         kept_stored = stored_val not in (None, '', [], {})
         if empty_incoming and kept_stored:
             merged[key] = stored_val
@@ -13864,6 +13871,12 @@ def update_lead_workflow(
         ))
     db.commit()
     db.refresh(lead)
+    if new_stage == 'closed_won':
+        try:
+            from operations import ensure_operation_for_won_lead
+            ensure_operation_for_won_lead(db, lead, current_user)
+        except Exception as exc:
+            logging.exception('Auto-create operation from closed_won failed: %s', exc)
     return _normalize_lead_for_response(lead, db)
 
 
@@ -14185,6 +14198,12 @@ def update_lead(
     
     db.commit()
     db.refresh(lead)
+    if status_changed and new_status == 'Won':
+        try:
+            from operations import ensure_operation_for_won_lead
+            ensure_operation_for_won_lead(db, lead, current_user)
+        except Exception as exc:
+            logging.exception('Auto-create operation from Won lead failed: %s', exc)
     return _normalize_lead_for_response(lead, db)
 
 @api_router.delete('/leads/{lead_id}')
@@ -14637,12 +14656,14 @@ def send_email(
     reply_to: Optional[str] = None,
     cc: Optional[List[str]] = None,
     from_name: Optional[str] = None,
+    attachments: Optional[List[Tuple[str, bytes, str]]] = None,
 ) -> Tuple[bool, Optional[str]]:
     """Send an email using SMTP configuration from environment variables.
 
     Returns (success, error_message). On success error_message is None.
     reply_to / cc let a user's mailbox own the thread even when SMTP authenticates
     as the shared SENDER_EMAIL account.
+    attachments: optional list of (filename, content_bytes, mime_type).
     """
     try:
         smtp_ready, missing = smtp_env_status()
@@ -14664,7 +14685,8 @@ def send_email(
             if val and val.lower() not in {to_email.lower(), *(a.lower() for a in cc_list)}:
                 cc_list.append(val)
 
-        msg = MIMEMultipart('alternative')
+        has_attachments = bool(attachments)
+        msg = MIMEMultipart('mixed' if has_attachments else 'alternative')
         msg['From'] = formataddr((sender_name, sender_email))
         msg['To'] = to_email
         if cc_list:
@@ -14673,19 +14695,38 @@ def send_email(
             msg['Reply-To'] = str(reply_to).strip()
         msg['Subject'] = subject
 
-        if is_html:
-            part = MIMEText(body, 'html')
+        body_part = MIMEText(body, 'html' if is_html else 'plain')
+        if has_attachments:
+            alt = MIMEMultipart('alternative')
+            alt.attach(body_part)
+            msg.attach(alt)
+            for filename, content, mime_type in attachments:
+                maintype, _, subtype = (mime_type or 'application/octet-stream').partition('/')
+                part = MIMEBase(maintype or 'application', subtype or 'octet-stream')
+                part.set_payload(content)
+                encoders.encode_base64(part)
+                part.add_header('Content-Disposition', 'attachment', filename=filename or 'attachment')
+                msg.attach(part)
         else:
-            part = MIMEText(body, 'plain')
-        msg.attach(part)
+            msg.attach(body_part)
 
         recipients = [to_email] + cc_list
-        with smtplib.SMTP(smtp_server, smtp_port) as server:
+        # Port 465 = implicit SSL (common for Rediffmail). Port 587 = STARTTLS.
+        if smtp_port == 465:
+            server = smtplib.SMTP_SSL(smtp_server, smtp_port, timeout=30)
+        else:
+            server = smtplib.SMTP(smtp_server, smtp_port, timeout=30)
             server.starttls()
+        try:
             server.login(smtp_username, smtp_password)
             server.send_message(msg, from_addr=smtp_username, to_addrs=recipients)
+        finally:
+            try:
+                server.quit()
+            except Exception:
+                pass
 
-        logging.info('Email sent successfully to %s (cc=%s)', to_email, cc_list)
+        logging.info('Email sent successfully to %s (cc=%s, attachments=%s)', to_email, cc_list, len(attachments or []))
         return True, None
     except smtplib.SMTPAuthenticationError as e:
         err = f'SMTP authentication failed: {e}'
@@ -16097,6 +16138,10 @@ def get_dashboard_stats(current_user: UserModel = Depends(get_current_user), db:
 
 # ============= MIDDLEWARE & CONFIG =============
 
+from operations import mount_operation_routes  # noqa: E402
+mount_operation_routes(api_router)
+from offer_templates import mount_offer_letter_routes  # noqa: E402
+mount_offer_letter_routes(api_router)
 from inventory import (  # noqa: E402
     backfill_opening_balances,
     ensure_inventory_schema,

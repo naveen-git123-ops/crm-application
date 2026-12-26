@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, Edit2, Store, AlertCircle, Trash2 } from 'lucide-react';
+import { ArrowLeft, Edit2, Store, AlertCircle, Trash2, ClipboardList } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRegisterPageHeader } from '@/contexts/PageHeaderContext';
@@ -42,6 +42,8 @@ export default function ViewLead() {
   const [editOpen, setEditOpen] = useState(false);
   const [vendorOpen, setVendorOpen] = useState(false);
   const [vendorId, setVendorId] = useState('');
+  const [linkedOperation, setLinkedOperation] = useState(null);
+  const [creatingOp, setCreatingOp] = useState(false);
   const canManageEveryLead = canManageAllLeads(user);
   const canEditLead = useCallback(
     (row) => {
@@ -86,6 +88,18 @@ export default function ViewLead() {
     axios.get(`${API}/customers?entity_type=1`, { headers: authHeader() }).then((r) => setVendors(r.data || [])).catch(() => {});
     axios.get(`${API}/employees`, { headers: authHeader() }).then((r) => setEmployees(r.data || [])).catch(() => {});
   }, [authHeader]);
+
+  useEffect(() => {
+    if (!leadId || !userHasPermission(user, 'operations')) {
+      setLinkedOperation(null);
+      return undefined;
+    }
+    axios
+      .get(`${API}/operations/by-lead/${leadId}`, { headers: authHeader() })
+      .then((res) => setLinkedOperation(res.data?.exists ? res.data.operation : null))
+      .catch(() => setLinkedOperation(null));
+    return undefined;
+  }, [leadId, authHeader, user, lead?.status]);
 
   const assigneeOptions = employees.map((e) => ({
     value: e.employee_id || e.id,
@@ -138,6 +152,36 @@ export default function ViewLead() {
             Back to leads
           </Link>
         </Button>
+        {userHasPermission(user, 'operations') && lead?.status === 'Won' && linkedOperation && (
+          <Button size="sm" asChild>
+            <Link to={`/operations/${linkedOperation.id}`}>
+              <ClipboardList className="h-4 w-4 mr-1" />
+              Open operation
+            </Link>
+          </Button>
+        )}
+        {userHasPermission(user, 'operations') && lead?.status === 'Won' && !linkedOperation && (
+          <Button
+            size="sm"
+            disabled={creatingOp}
+            onClick={async () => {
+              setCreatingOp(true);
+              try {
+                const { data } = await axios.post(`${API}/operations/from-lead/${lead.id}`, {}, { headers: authHeader() });
+                toast.success(`${data.operation_code} created`);
+                setLinkedOperation(data);
+                navigate(`/operations/${data.id}`);
+              } catch (err) {
+                toast.error(getApiErrorMessage(err, 'Could not create operation'));
+              } finally {
+                setCreatingOp(false);
+              }
+            }}
+          >
+            <ClipboardList className="h-4 w-4 mr-1" />
+            {creatingOp ? 'Creating…' : 'Create operation'}
+          </Button>
+        )}
         {canEdit && (
           <>
             <Button size="sm" variant="outline" className="border-input" onClick={() => setEditOpen(true)}>

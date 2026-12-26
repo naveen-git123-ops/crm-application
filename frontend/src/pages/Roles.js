@@ -39,6 +39,7 @@ const PERMISSION_LABELS = {
   'business-potential': 'Business Potential',
   'bpo-desk': 'BPO Desk',
   'bpo-site-visit': 'BPO Site Visit',
+  operations: 'Operations',
   'service-maintenance': 'Service & Maintenance (view)',
   'service-maintenance-edit': 'Service & Maintenance: technician work on assigned requests',
   'service-maintenance-coordinate': 'Service & Maintenance: create, assign, vendor repair',
@@ -51,7 +52,7 @@ const PERMISSION_GROUPS = [
   { label: 'CGWA', keys: ['cgw-flow-metre'], hint: 'One checkbox unlocks Create CGWA, My Drafts, and View CGWA.' },
   { label: 'Employee', keys: ['attendance', 'monthly-report', 'leaves'] },
   { label: 'HR', keys: ['employees', 'holidays', 'idcards', 'documents'] },
-  { label: 'Operations', keys: ['service-maintenance', 'service-maintenance-edit', 'service-maintenance-coordinate', 'service-maintenance-manage', 'expenses', 'stock-management', 'workspace'] },
+  { label: 'Operations', keys: ['operations', 'service-maintenance', 'service-maintenance-edit', 'service-maintenance-coordinate', 'service-maintenance-manage', 'expenses', 'stock-management', 'workspace'] },
   { label: 'Admin', keys: ['roles'] },
 ];
 

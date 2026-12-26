@@ -112,8 +112,10 @@ import {
   Lock,
   Check,
   Mail,
+  Send,
 } from 'lucide-react';
 import FilePreviewSimple from '@/components/FilePreviewSimple';
+import { SendOfferDialog } from '@/components/leads/carryOrder/SendOfferDialog';
 import { isCarryAndOrder, leadNeedsVendor, LEAD_CATEGORY_OPTIONS } from '@/lib/leadUtils';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { useAuth } from '@/contexts/AuthContext';
@@ -4006,6 +4008,7 @@ function ModuleOfferFollowUp({
   const [recording, setRecording] = React.useState(false);
   const [offerRevisionUploadingId, setOfferRevisionUploadingId] = React.useState(null);
   const [offerRevisionProofUploadingId, setOfferRevisionProofUploadingId] = React.useState(null);
+  const [sendOfferRevisionId, setSendOfferRevisionId] = React.useState(null);
   const [followUpUploadingIdx, setFollowUpUploadingIdx] = React.useState(null);
   const [followUpDraft, setFollowUpDraft] = React.useState(() => ({
     date: new Date().toISOString().slice(0, 10),
@@ -4416,6 +4419,7 @@ function ModuleOfferFollowUp({
             <th className="p-2 text-left font-semibold text-foreground">BOM at this offer</th>
             <th className="p-2 text-left font-semibold text-foreground">Offer attachment</th>
             <th className="p-2 text-left font-semibold text-foreground">Proof of offer attachment</th>
+            {(canEdit && isOfferStep) || isFollowUp ? <th className="p-2 text-left font-semibold text-foreground">Send</th> : null}
             {canEdit && isOfferStep && <th className="w-8" />}
           </tr>
         </thead>
@@ -4541,6 +4545,27 @@ function ModuleOfferFollowUp({
                   </div>
                 )}
               </td>
+              {(canEdit && isOfferStep) || isFollowUp ? (
+                <td className="p-2 align-top">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs border-indigo-200 text-indigo-800 hover:bg-indigo-50"
+                    disabled={parentSaving}
+                    onClick={() => setSendOfferRevisionId(rev.id)}
+                  >
+                    <Send className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    Send offer
+                  </Button>
+                  {rev.last_offer_email?.sent_at ? (
+                    <p className="mt-1 text-[10px] text-muted-foreground max-w-[140px]">
+                      Sent {String(rev.last_offer_email.sent_at).slice(0, 10)}
+                      {rev.last_offer_email.to ? ` → ${rev.last_offer_email.to}` : ''}
+                    </p>
+                  ) : null}
+                </td>
+              ) : null}
               {canEdit && isOfferStep && (
                 <td className="p-2">
                   <button
@@ -4556,7 +4581,14 @@ function ModuleOfferFollowUp({
             </tr>
             {expandedOfferId === rev.id && rev.bom_snapshot?.lines?.length ? (
               <tr className="border-t border-border bg-muted/80">
-                <td colSpan={canEdit && isOfferStep ? 12 : 11} className="p-3">
+                <td
+                  colSpan={
+                    11
+                    + (((canEdit && isOfferStep) || isFollowUp) ? 1 : 0)
+                    + (canEdit && isOfferStep ? 1 : 0)
+                  }
+                  className="p-3"
+                >
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
                     Costing frozen with {offerRoundLabel(rev.revision_index)}
                   </p>
@@ -5048,6 +5080,21 @@ function ModuleClosedLost({ payload, setPayload, canEdit }) {
           />
         </div>
       </div>
+
+      <SendOfferDialog
+        open={Boolean(sendOfferRevisionId)}
+        onOpenChange={(next) => { if (!next) setSendOfferRevisionId(null); }}
+        leadId={lead?.id}
+        revisionId={sendOfferRevisionId}
+        apiBase={apiBase}
+        authHeader={authHeader}
+        onSent={(data) => {
+          if (Array.isArray(data?.offer_revisions)) {
+            const nextPayload = { ...payload, offer_revisions: data.offer_revisions };
+            setPayload(nextPayload);
+          }
+        }}
+      />
     </section>
   );
 }
