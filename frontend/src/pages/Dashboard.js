@@ -53,54 +53,101 @@ function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN')}`;
 }
 
-function CountTile({ label, value, hint }) {
+function KpiCard({ icon: Icon, label, value, hint, tone }) {
+  const tones = {
+    blue: 'bg-sky-50 text-sky-700',
+    green: 'bg-emerald-50 text-emerald-700',
+    violet: 'bg-violet-50 text-violet-700',
+    amber: 'bg-amber-50 text-amber-700',
+  };
   return (
-    <div className="rounded-xl border border-border bg-muted/40 px-3.5 py-3">
-      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-extrabold tabular-nums tracking-tight text-foreground">{value ?? 0}</p>
-      {hint ? <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p> : null}
+    <div className="rounded-2xl border border-border/70 bg-card px-4 py-3 shadow-soft">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+          <p className="mt-1 text-2xl font-extrabold tabular-nums tracking-tight text-foreground">{value}</p>
+          {hint ? <p className="mt-0.5 truncate text-[11px] font-medium text-muted-foreground">{hint}</p> : null}
+        </div>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tones[tone] || tones.blue}`}>
+          <Icon className="h-4 w-4" aria-hidden="true" />
+        </span>
+      </div>
     </div>
   );
 }
 
-function PeopleCounts({ title, rows }) {
-  if (!rows?.length) {
-    return <p className="mt-3 text-sm text-muted-foreground">No pending items with anyone.</p>;
-  }
+function Panel({ title, icon: Icon, onOpen, error, children, className = '' }) {
   return (
-    <div className="mt-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</p>
-      <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {rows.map((row) => (
-          <li key={row.name} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
-            <span className="truncate font-medium text-foreground">{row.name}</span>
-            <span className="ml-3 font-bold tabular-nums text-foreground">{row.count}</span>
+    <section className={`flex min-h-0 flex-col rounded-2xl border border-border/70 bg-card p-3.5 shadow-soft ${className}`}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
+          {Icon ? <Icon className="h-4 w-4 text-primary" aria-hidden="true" /> : null}
+          {title}
+        </h3>
+        <button type="button" onClick={onOpen} className="text-[11px] font-semibold text-primary hover:underline">
+          View all
+        </button>
+      </div>
+      {error ? <p className="text-xs text-muted-foreground">{error}</p> : children}
+    </section>
+  );
+}
+
+function Metric({ label, value, tone = 'text-foreground' }) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold text-muted-foreground">{label}</p>
+      <p className={`text-lg font-extrabold tabular-nums leading-tight ${tone}`}>{value ?? 0}</p>
+    </div>
+  );
+}
+
+function PeopleLine({ rows }) {
+  if (!rows?.length) return <p className="text-[11px] text-muted-foreground">None pending</p>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {rows.slice(0, 6).map((row) => (
+        <span key={row.name} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground">
+          {row.name} <span className="font-bold tabular-nums">{row.count}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Donut({ data, center, caption }) {
+  const slices = data.filter((row) => row.value > 0);
+  return (
+    <div className="flex items-center gap-3">
+      <div className="relative h-[108px] w-[108px] shrink-0">
+        {slices.length ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie data={slices} dataKey="value" innerRadius={34} outerRadius={50} paddingAngle={2} stroke="none">
+                {slices.map((row) => <Cell key={row.name} fill={row.color} />)}
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">No data</div>
+        )}
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-sm font-extrabold tabular-nums text-foreground">{center}</span>
+          <span className="text-[10px] text-muted-foreground">{caption}</span>
+        </div>
+      </div>
+      <ul className="min-w-0 flex-1 space-y-1">
+        {data.map((row) => (
+          <li key={row.name} className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} />
+              <span className="truncate">{row.name}</span>
+            </span>
+            <span className="font-bold tabular-nums text-foreground">{row.value}</span>
           </li>
         ))}
       </ul>
     </div>
-  );
-}
-
-function ScreenSection({ icon: Icon, title, description, onOpen, children }) {
-  return (
-    <Surface>
-      <SectionHeader
-        title={title}
-        description={description}
-        actions={(
-          <Button type="button" variant="outline" className="h-9" onClick={onOpen}>
-            Open
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        )}
-      />
-      <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">
-        {Icon ? <Icon className="h-4 w-4 text-primary" aria-hidden="true" /> : null}
-        Counts
-      </div>
-      {children}
-    </Surface>
   );
 }
 
@@ -285,6 +332,162 @@ export const Dashboard = () => {
     leads: m.count,
   }));
 
+  if (isAdmin) {
+    const cgwa = adminOverview?.cgwa || {};
+    const leads = adminOverview?.leads || {};
+    const visits = adminOverview?.site_visits || {};
+    const outstanding = adminOverview?.outstanding || {};
+    const attendance = adminOverview?.attendance || {};
+    const service = adminOverview?.service || {};
+    const leadSlices = Object.entries(leads.by_status || {}).map(([status, count]) => ({
+      name: status,
+      value: count,
+      color: STATUS_COLORS[status] || '#94a3b8',
+    }));
+    const serviceDone = service.completed || 0;
+    const serviceRate = service.total ? Math.round((serviceDone / service.total) * 100) : 0;
+    const attendanceRate = attendance.employees
+      ? Math.round((((attendance.present || 0) + (attendance.on_tour || 0)) / attendance.employees) * 100)
+      : 0;
+    return (
+      <div
+        data-testid="dashboard-page"
+        className="flex w-full flex-col gap-3 lg:h-[calc(100dvh-7.25rem)] lg:overflow-y-auto"
+      >
+        {taskNotificationDialog}
+        <div className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4" data-testid="admin-screen-overview">
+          <KpiCard icon={Target} label="Leads" value={leads.total ?? 0} hint={`${leads.pending ?? 0} pending`} tone="blue" />
+          <KpiCard icon={Droplets} label="CGWA expiring in 30 days" value={cgwa.noc?.expiring_30 ?? 0} hint={`${cgwa.noc?.expired ?? 0} already expired`} tone="green" />
+          <KpiCard icon={Wallet} label="Outstanding" value={money(outstanding.pending_amount)} hint={`${outstanding.open ?? 0} open bills`} tone="violet" />
+          <KpiCard icon={CalendarCheck} label="Present today" value={attendance.present ?? 0} hint={`${attendance.absent ?? 0} absent · ${attendance.late ?? 0} late`} tone="amber" />
+        </div>
+
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
+          <Panel title="Lead status" icon={Target} onOpen={() => navigate('/leads')} error={leads.error} className="lg:col-span-4">
+            <Donut data={leadSlices} center={leads.total ?? 0} caption="leads" />
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <Metric label="Pending" value={leads.pending} tone="text-amber-700" />
+              <Metric label="Won" value={leads.won} tone="text-emerald-700" />
+              <Metric label="Ops wait" value={leads.waiting_operations} />
+            </div>
+            <p className="mb-1 mt-2 text-[11px] font-semibold text-muted-foreground">Pending with</p>
+            <PeopleLine rows={leads.pending_with} />
+          </Panel>
+
+          <Panel title="View CGWA" icon={Droplets} onOpen={() => navigate('/view-cgwa')} error={cgwa.error} className="lg:col-span-4">
+            <div className="grid grid-cols-3 gap-2">
+              <Metric label="Records" value={cgwa.total} />
+              <Metric label="NOC expired" value={cgwa.noc?.expired} tone="text-rose-600" />
+              <Metric label="NOC 30 days" value={cgwa.noc?.expiring_30} tone="text-amber-700" />
+              <Metric label="NOC 90 days" value={cgwa.noc?.expiring_90} />
+              <Metric label="Expired or 90" value={cgwa.noc?.expired_or_expiring_90} />
+              <Metric label="Drafts" value={cgwa.drafts} />
+              <Metric label="Telem expired" value={cgwa.telemetry?.expired} tone="text-rose-600" />
+              <Metric label="Telem 30 days" value={cgwa.telemetry?.expiring_30} tone="text-amber-700" />
+              <Metric label="Telem 90 days" value={cgwa.telemetry?.expiring_90} />
+              <Metric label="Calib expired" value={cgwa.calibration?.expired} tone="text-rose-600" />
+              <Metric label="Calib 30 days" value={cgwa.calibration?.expiring_30} tone="text-amber-700" />
+              <Metric label="Calib 90 days" value={cgwa.calibration?.expiring_90} />
+            </div>
+          </Panel>
+
+          <Panel title="Site visits" icon={MapPin} onOpen={() => navigate('/site-visits')} error={visits.error} className="lg:col-span-4">
+            <div className="grid grid-cols-3 gap-2">
+              <Metric label="Scheduled" value={visits.scheduled} tone="text-sky-700" />
+              <Metric label="Pending" value={visits.pending} tone="text-amber-700" />
+              <Metric label="Done" value={visits.done} tone="text-emerald-700" />
+              <Metric label="Today" value={visits.today} />
+              <Metric label="All" value={visits.total} />
+              <Metric label="Cancelled" value={visits.cancelled} />
+            </div>
+            <p className="mb-1 mt-3 text-[11px] font-semibold text-muted-foreground">Scheduled or pending with</p>
+            <PeopleLine rows={visits.pending_with} />
+          </Panel>
+
+          <Panel title="Outstanding" icon={Wallet} onOpen={() => navigate('/outstanding')} error={outstanding.error} className="lg:col-span-5">
+            <div className="mb-2 grid grid-cols-4 gap-2">
+              <Metric label="Open" value={outstanding.open} tone="text-sky-700" />
+              <Metric label="Pending" value={money(outstanding.pending_amount)} tone="text-emerald-700" />
+              <Metric label="Over 90 days" value={outstanding.over_90} tone="text-rose-600" />
+              <Metric label="Unmapped" value={outstanding.unmapped} />
+            </div>
+            <div className="overflow-hidden rounded-xl border border-border/70">
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-muted/60 text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-1.5 font-semibold">Party</th>
+                    <th className="px-2 py-1.5 text-right font-semibold">Amount</th>
+                    <th className="px-2 py-1.5 font-semibold">Bill date</th>
+                    <th className="px-2 py-1.5 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(outstanding.top_bills || []).map((bill) => (
+                    <tr key={`${bill.party_name}-${bill.bill_date}-${bill.pending_amount}`} className="border-t border-border/60">
+                      <td className="max-w-[9rem] truncate px-2 py-1.5 font-medium text-foreground">{bill.party_name}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{money(bill.pending_amount)}</td>
+                      <td className="px-2 py-1.5 text-muted-foreground">{bill.bill_date || '—'}</td>
+                      <td className="px-2 py-1.5">
+                        <span className={`rounded-full px-1.5 py-0.5 font-semibold ${bill.overdue ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'}`}>
+                          {bill.overdue ? 'Overdue' : 'Open'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {!(outstanding.top_bills || []).length ? (
+                    <tr><td colSpan={4} className="px-2 py-3 text-center text-muted-foreground">No open bills</td></tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+
+          <Panel title="Service requests" icon={Wrench} onOpen={() => navigate('/service-maintenance')} error={service.error} className="lg:col-span-4">
+            <div className="mb-2 grid grid-cols-3 gap-2">
+              <Metric label="Total" value={service.total} />
+              <Metric label="Pending" value={service.pending} tone="text-amber-700" />
+              <Metric label="Completed" value={service.completed} tone="text-emerald-700" />
+            </div>
+            <Donut
+              data={[
+                { name: 'Pending', value: service.pending || 0, color: '#f59e0b' },
+                { name: 'Completed', value: service.completed || 0, color: '#22c55e' },
+              ]}
+              center={`${serviceRate}%`}
+              caption="done"
+            />
+            <div className="mt-2 flex flex-wrap gap-1">
+              {Object.entries(service.pending_by_status || {}).map(([status, count]) => (
+                <span key={status} className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                  {status} <span className="font-bold tabular-nums">{count}</span>
+                </span>
+              ))}
+            </div>
+            <p className="mb-1 mt-2 text-[11px] font-semibold text-muted-foreground">Pending with</p>
+            <PeopleLine rows={service.pending_with} />
+          </Panel>
+
+          <Panel title="Attendance" icon={CalendarCheck} onOpen={() => navigate('/attendance')} error={attendance.error} className="lg:col-span-3">
+            <div className="grid grid-cols-2 gap-2">
+              <Metric label="Staff" value={attendance.employees} />
+              <Metric label="Present" value={attendance.present} tone="text-emerald-700" />
+              <Metric label="Absent" value={attendance.absent} tone="text-rose-600" />
+              <Metric label="Late login" value={attendance.late} tone="text-amber-700" />
+              <Metric label="On tour" value={attendance.on_tour} tone="text-violet-700" />
+              <Metric label="Half day" value={attendance.half_day} />
+              <Metric label="Leave" value={attendance.leave} />
+              <Metric label="Approval" value={attendance.pending_approval} />
+            </div>
+            <div className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-center">
+              <p className="text-lg font-extrabold tabular-nums text-emerald-700">{attendanceRate}%</p>
+              <p className="text-[11px] font-medium text-emerald-800">present or on tour today</p>
+            </div>
+          </Panel>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Page data-testid="dashboard-page">
       {taskNotificationDialog}
@@ -304,150 +507,6 @@ export const Dashboard = () => {
           </>
         }
       />
-
-      {isAdmin && adminOverview ? (
-        <div className="space-y-4 sm:space-y-5" data-testid="admin-screen-overview">
-          <ScreenSection
-            icon={Droplets}
-            title="View CGWA"
-            description="Expired and upcoming validity counts"
-            onOpen={() => navigate('/view-cgwa')}
-          >
-            {adminOverview.cgwa?.error ? (
-              <p className="text-sm text-muted-foreground">{adminOverview.cgwa.error}</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                <CountTile label="CGWA records" value={adminOverview.cgwa?.total} />
-                <CountTile label="NOC expired" value={adminOverview.cgwa?.noc?.expired} />
-                <CountTile label="NOC expire in 30 days" value={adminOverview.cgwa?.noc?.expiring_30} />
-                <CountTile label="NOC expire in 90 days" value={adminOverview.cgwa?.noc?.expiring_90} />
-                <CountTile label="NOC expired or 90 days" value={adminOverview.cgwa?.noc?.expired_or_expiring_90} />
-                <CountTile label="Telemetry expired" value={adminOverview.cgwa?.telemetry?.expired} />
-                <CountTile label="Telemetry expire in 30 days" value={adminOverview.cgwa?.telemetry?.expiring_30} />
-                <CountTile label="Telemetry expire in 90 days" value={adminOverview.cgwa?.telemetry?.expiring_90} />
-                <CountTile label="Calibration expired" value={adminOverview.cgwa?.calibration?.expired} />
-                <CountTile label="Calibration expire in 30 days" value={adminOverview.cgwa?.calibration?.expiring_30} />
-                <CountTile label="Calibration expire in 90 days" value={adminOverview.cgwa?.calibration?.expiring_90} />
-                <CountTile label="Drafts" value={adminOverview.cgwa?.drafts} />
-              </div>
-            )}
-          </ScreenSection>
-
-          <ScreenSection
-            icon={Target}
-            title="Leads"
-            description="Total leads, pending leads, and who they are pending with"
-            onOpen={() => navigate('/leads')}
-          >
-            {adminOverview.leads?.error ? (
-              <p className="text-sm text-muted-foreground">{adminOverview.leads.error}</p>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                  <CountTile label="Total leads" value={adminOverview.leads?.total} />
-                  <CountTile label="Pending" value={adminOverview.leads?.pending} />
-                  <CountTile label="Won" value={adminOverview.leads?.won} />
-                  <CountTile label="Lost" value={adminOverview.leads?.lost} />
-                  <CountTile label="Won, waiting on Operations" value={adminOverview.leads?.waiting_operations} />
-                  {Object.entries(adminOverview.leads?.by_status || {}).map(([status, count]) => (
-                    <CountTile key={status} label={status} value={count} />
-                  ))}
-                </div>
-                <PeopleCounts title="Pending with" rows={adminOverview.leads?.pending_with} />
-              </>
-            )}
-          </ScreenSection>
-
-          <ScreenSection
-            icon={MapPin}
-            title="Site visits"
-            description="Scheduled, pending, and done"
-            onOpen={() => navigate('/site-visits')}
-          >
-            {adminOverview.site_visits?.error ? (
-              <p className="text-sm text-muted-foreground">{adminOverview.site_visits.error}</p>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                  <CountTile label="All visits" value={adminOverview.site_visits?.total} />
-                  <CountTile label="Today" value={adminOverview.site_visits?.today} />
-                  <CountTile label="Scheduled" value={adminOverview.site_visits?.scheduled} />
-                  <CountTile label="Pending" value={adminOverview.site_visits?.pending} hint="In progress" />
-                  <CountTile label="Done" value={adminOverview.site_visits?.done} />
-                  <CountTile label="Cancelled" value={adminOverview.site_visits?.cancelled} />
-                </div>
-                <PeopleCounts title="Scheduled or pending with" rows={adminOverview.site_visits?.pending_with} />
-              </>
-            )}
-          </ScreenSection>
-
-          <ScreenSection
-            icon={Wallet}
-            title="Outstanding"
-            description="Open bills and pending amounts"
-            onOpen={() => navigate('/outstanding')}
-          >
-            {adminOverview.outstanding?.error ? (
-              <p className="text-sm text-muted-foreground">{adminOverview.outstanding.error}</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                <CountTile label="Open bills" value={adminOverview.outstanding?.open} />
-                <CountTile label="Pending amount" value={money(adminOverview.outstanding?.pending_amount)} />
-                <CountTile label="Parties" value={adminOverview.outstanding?.parties} />
-                <CountTile label="Over 90 days" value={adminOverview.outstanding?.over_90} hint={money(adminOverview.outstanding?.over_90_amount)} />
-                <CountTile label="Still to map" value={adminOverview.outstanding?.unmapped} />
-                <CountTile label="Cleared" value={adminOverview.outstanding?.cleared} />
-                <CountTile label="All bills" value={adminOverview.outstanding?.total_bills} />
-              </div>
-            )}
-          </ScreenSection>
-
-          <ScreenSection
-            icon={CalendarCheck}
-            title="Attendance"
-            description={`Today, ${adminOverview.attendance?.date || ''}`}
-            onOpen={() => navigate('/attendance')}
-          >
-            {adminOverview.attendance?.error ? (
-              <p className="text-sm text-muted-foreground">{adminOverview.attendance.error}</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                <CountTile label="Employees" value={adminOverview.attendance?.employees} />
-                <CountTile label="Present" value={adminOverview.attendance?.present} />
-                <CountTile label="Absent" value={adminOverview.attendance?.absent} />
-                <CountTile label="Late login" value={adminOverview.attendance?.late} />
-                <CountTile label="On tour" value={adminOverview.attendance?.on_tour} />
-                <CountTile label="Half day" value={adminOverview.attendance?.half_day} />
-                <CountTile label="Leave" value={adminOverview.attendance?.leave} />
-                <CountTile label="Pending approval" value={adminOverview.attendance?.pending_approval} />
-              </div>
-            )}
-          </ScreenSection>
-
-          <ScreenSection
-            icon={Wrench}
-            title="Service and maintenance"
-            description="Total jobs, pending jobs, and who each pending state sits with"
-            onOpen={() => navigate('/service-maintenance')}
-          >
-            {adminOverview.service?.error ? (
-              <p className="text-sm text-muted-foreground">{adminOverview.service.error}</p>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                  <CountTile label="Total" value={adminOverview.service?.total} />
-                  <CountTile label="Pending" value={adminOverview.service?.pending} />
-                  <CountTile label="Completed" value={adminOverview.service?.completed} />
-                  {Object.entries(adminOverview.service?.pending_by_status || {}).map(([status, count]) => (
-                    <CountTile key={status} label={status} value={count} />
-                  ))}
-                </div>
-                <PeopleCounts title="Pending with" rows={adminOverview.service?.pending_with} />
-              </>
-            )}
-          </ScreenSection>
-        </div>
-      ) : null}
 
       {canSeeLeads && leadReport ? (
         <>

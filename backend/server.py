@@ -16773,6 +16773,16 @@ def _admin_outstanding_overview(db: Session) -> Dict[str, Any]:
         if parsed and (today - parsed).days > 90:
             over_90 += 1
             over_90_amount += float(bill.pending_amount or 0)
+    top_bills = []
+    for bill in sorted(open_bills, key=lambda row: float(row.pending_amount or 0), reverse=True)[:4]:
+        parsed = parse_cgw_renewal_date(bill.bill_date)
+        age = (today - parsed).days if parsed else None
+        top_bills.append({
+            'party_name': bill.party_name or 'Unmapped',
+            'pending_amount': round(float(bill.pending_amount or 0), 2),
+            'bill_date': bill.bill_date,
+            'overdue': bool(age is not None and age > 90),
+        })
     return {
         'total_bills': len(bills),
         'open': len(open_bills),
@@ -16782,6 +16792,7 @@ def _admin_outstanding_overview(db: Session) -> Dict[str, Any]:
         'over_90': over_90,
         'over_90_amount': round(over_90_amount, 2),
         'unmapped': unmapped,
+        'top_bills': top_bills,
     }
 
 
