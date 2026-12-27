@@ -115,6 +115,7 @@ import {
   Send,
 } from 'lucide-react';
 import FilePreviewSimple from '@/components/FilePreviewSimple';
+import { BACKEND_BASE_URL } from '@/lib/apiConfig';
 import { SendOfferDialog } from '@/components/leads/carryOrder/SendOfferDialog';
 import { isCarryAndOrder, leadNeedsVendor, LEAD_CATEGORY_OPTIONS } from '@/lib/leadUtils';
 import { getApiErrorMessage } from '@/lib/apiErrors';
@@ -455,7 +456,7 @@ export function CarryOrderWorkspace({
       'closed_won',
       { ...payload, pipeline_terminal_confirmed: true },
       'Won details saved',
-      'Won screen completed',
+      'Won screen completed. This lead is now on the Operations screen.',
     );
   };
 
@@ -3419,9 +3420,16 @@ function ModuleVendorSelection({
   );
 }
 
+function resolveAttachmentHref(url) {
+  const value = String(url || '').trim();
+  if (!value) return '';
+  if (value.startsWith('blob:') || value.startsWith('http://') || value.startsWith('https://')) return value;
+  return `${BACKEND_BASE_URL}${value.startsWith('/') ? '' : '/'}${value}`;
+}
+
 function LeadAttachmentPreviewDialog({ attachment, open, onOpenChange }) {
-  const fileUrl = attachment?.file_url || '';
-  const fileName = attachment?.file_name || 'Attachment';
+  const fileUrl = resolveAttachmentHref(attachment?.file_url || attachment?.url || '');
+  const fileName = attachment?.file_name || attachment?.name || 'Attachment';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -3945,27 +3953,45 @@ function ModuleBom({ payload, setPayload, bomTotals, canEdit, saving, onUploadBo
 
 function WorkflowAttachmentPreview({ attachments }) {
   const files = Array.isArray(attachments) ? attachments : [];
+  const [previewAttachment, setPreviewAttachment] = useState(null);
   if (!files.length) {
     return <span className="text-muted-foreground text-xs">—</span>;
   }
   return (
-    <ul className="space-y-1 min-w-[100px]">
-      {files.map((att) => (
-        <li key={att.id || att.file_url}>
-          <button aria-label={`Preview: ${att.file_name || 'File'}`}
-            type="button"
-            onClick={() => {
-              if (att.file_url) window.open(att.file_url, '_blank', 'noopener,noreferrer');
-            }}
-            className="flex items-center gap-1.5 text-left text-indigo-700 hover:text-indigo-900 hover:underline text-xs max-w-[200px]"
-            title={`Preview: ${att.file_name || 'File'}`}
-          >
-            <Eye className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate font-medium">{att.file_name || 'View file'}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="space-y-1 min-w-[100px]">
+        {files.map((att) => {
+          const fileUrl = String(att.file_url || att.url || '').trim();
+          return (
+            <li key={att.id || fileUrl || att.file_name}>
+              <button
+                aria-label={`Preview: ${att.file_name || 'File'}`}
+                type="button"
+                onClick={() => {
+                  if (!fileUrl) {
+                    toast.error('This offer file has no saved link, so it cannot be opened.');
+                    return;
+                  }
+                  setPreviewAttachment({ ...att, file_url: fileUrl });
+                }}
+                className="flex items-center gap-1.5 text-left text-indigo-700 hover:text-indigo-900 hover:underline text-xs max-w-[200px]"
+                title={`Preview: ${att.file_name || 'File'}`}
+              >
+                <Eye className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate font-medium">{att.file_name || 'View file'}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <LeadAttachmentPreviewDialog
+        attachment={previewAttachment}
+        open={Boolean(previewAttachment)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewAttachment(null);
+        }}
+      />
+    </>
   );
 }
 
@@ -4848,6 +4874,7 @@ function ModuleOfferFollowUp({
                 {sendOfferRevisionId ? (
                   <div ref={offerEditorRef}>
                   <SendOfferDialog
+                    key={sendOfferRevisionId}
                     inline
                     open
                     onOpenChange={(next) => { if (!next) setSendOfferRevisionId(null); }}

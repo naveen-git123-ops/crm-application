@@ -15,6 +15,7 @@ import {
 } from '@/components/service/ServiceTabs';
 import { VendorTab } from '@/components/service/VendorTab';
 import { ReportTab } from '@/components/service/ReportTab';
+import { ProjectExpenses } from '@/components/ProjectExpenses';
 
 const TAB_COMPONENTS = {
   overview: OverviewTab,
@@ -230,7 +231,7 @@ export function ServiceRequestDetail() {
 
       {!repairPath && (
         <ProgressSteps
-          steps={serviceSteps(s, detail.data)}
+          steps={serviceSteps(s, { ...(detail.data || {}), report: { status: detail.report_status } })}
           onOpen={(step) => {
             const target = tabForStep(s.workflow, step.id);
             setTab(visibleTabs.includes(target) ? target : 'overview');
@@ -250,6 +251,7 @@ export function ServiceRequestDetail() {
       </Tabs>
 
       <div>{Panel ? <Panel ctx={ctx} /> : null}</div>
+      <ProjectExpenses projectType="service" projectId={s.id} />
       {dialog}
     </div>
   );

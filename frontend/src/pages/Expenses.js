@@ -28,6 +28,15 @@ import { API_ENDPOINT, BACKEND_BASE_URL } from '@/lib/apiConfig';
 const BACKEND_URL = BACKEND_BASE_URL;
 const API = API_ENDPOINT;
 
+function workDetails(exp) {
+  if (exp?.work_details) return exp.work_details;
+  if (exp?.project_label) {
+    const kind = exp.project_type === 'service' ? 'Service' : exp.project_type === 'lead' ? 'Lead' : '';
+    return [kind, exp.project_label].filter(Boolean).join(' · ');
+  }
+  return 'Not linked';
+}
+
 const authHeaders = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
 
 const EXPENSE_CATEGORIES = ['Travel', 'Hotel expense/stay', 'Breakfast', 'Lunch', 'Snacks', 'Dinner'];
@@ -78,8 +87,11 @@ export const Expenses = () => {
     employee_name: '',
     amount: '',
     category: 'Travel',
-    description: ''
+    description: '',
+    project_type: '',
+    project_id: ''
   });
+  const [projectOptions, setProjectOptions] = useState({ leads: [], services: [] });
   /** Selected row for desktop split (receipt + detail) */
   const [detailExpenseId, setDetailExpenseId] = useState(null);
 
@@ -143,6 +155,25 @@ export const Expenses = () => {
     }
   }, [dialogOpen, user]);
 
+  useEffect(() => {
+    if (!dialogOpen) return undefined;
+    let active = true;
+    axios.get(`${API}/expenses/project-options`, authHeaders())
+      .then((res) => {
+        if (!active) return;
+        setProjectOptions({
+          leads: Array.isArray(res.data?.leads) ? res.data.leads : [],
+          services: Array.isArray(res.data?.services) ? res.data.services : [],
+        });
+      })
+      .catch(() => {
+        if (active) setProjectOptions({ leads: [], services: [] });
+      });
+    return () => {
+      active = false;
+    };
+  }, [dialogOpen]);
+
   const fetchExpenses = async () => {
     try {
       const response = await axios.get(`${API}/expenses`, {
@@ -168,6 +199,11 @@ export const Expenses = () => {
       // Validate that receipt file is attached
       if (!receiptFile) {
         toast.error('Receipt/attachment is required to submit an expense');
+        setIsSubmitting(false);
+        return;
+      }
+      if (!formData.project_type || !formData.project_id) {
+        toast.error('Select the lead or service job this expense belongs to');
         setIsSubmitting(false);
         return;
       }
@@ -246,7 +282,7 @@ export const Expenses = () => {
       }
       
       setDialogOpen(false);
-      setFormData({ employee_id: '', employee_name: '', amount: '', category: 'Travel', description: '' });
+      setFormData({ employee_id: '', employee_name: '', amount: '', category: 'Travel', description: '', project_type: '', project_id: '' });
       setReceiptFile(null);
       setOptionalAttachment1(null);
       setOptionalAttachment2(null);
@@ -434,6 +470,25 @@ export const Expenses = () => {
     );
   }, [expensesForUser]);
 
+  const projectSpend = useMemo(() => {
+    const grouped = new Map();
+    expensesForUser.forEach((exp) => {
+      if (exp.status === 'Rejected') return;
+      const key = exp.project_id ? `${exp.project_type}:${exp.project_id}` : 'unlinked';
+      const current = grouped.get(key) || {
+        key,
+        label: exp.project_label || 'Not linked to a job',
+        kind: exp.project_type === 'service' ? 'Service' : (exp.project_type === 'lead' ? 'Lead' : '—'),
+        total: 0,
+        count: 0,
+      };
+      current.total += Number(exp.amount) || 0;
+      current.count += 1;
+      grouped.set(key, current);
+    });
+    return Array.from(grouped.values()).sort((a, b) => b.total - a.total);
+  }, [expensesForUser]);
+
   const expenseKpis = useMemo(() => {
     let pending = 0;
     let level1 = 0;
@@ -513,7 +568,7 @@ export const Expenses = () => {
           <StandardAppDialogContent size="md" className="max-h-[min(88dvh,40rem)] flex flex-col">
             <StandardAppDialogHeader
               title="Submit Expense"
-              subtitle="Add amount, category, description, and a receipt. Receipt is required for approval."
+              subtitle="Add the lead or service job, amount, category, description, and a receipt."
               icon={Receipt}
             />
             <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
@@ -583,6 +638,43 @@ export const Expenses = () => {
                         Suggested max: ₹{CATEGORY_MAX_AMOUNTS[formData.category]}
                       </p>
                     )}
+                  </div>
+                </div>
+
+                <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="project-type" className={standardFormLabelClass}>
+                      Job type *
+                    </Label>
+                    <SearchSelect
+                      id="project-type"
+                      value={formData.project_type}
+                      onChange={(e) => setFormData({ ...formData, project_type: e.target.value, project_id: '' })}
+                      className={standardSelectClass}
+                      required
+                    >
+                      <option value="">Select lead or service</option>
+                      <option value="lead">Lead</option>
+                      <option value="service">Service & Maintenance</option>
+                    </SearchSelect>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="project-id" className={standardFormLabelClass}>
+                      {formData.project_type === 'service' ? 'Service job *' : 'Lead *'}
+                    </Label>
+                    <SearchSelect
+                      id="project-id"
+                      value={formData.project_id}
+                      onChange={(e) => setFormData({ ...formData, project_id: e.target.value })}
+                      className={standardSelectClass}
+                      required
+                      disabled={!formData.project_type}
+                    >
+                      <option value="">{formData.project_type ? 'Select the job' : 'Select job type first'}</option>
+                      {(formData.project_type === 'service' ? projectOptions.services : projectOptions.leads).map((job) => (
+                        <option key={job.id} value={job.id}>{job.label}</option>
+                      ))}
+                    </SearchSelect>
                   </div>
                 </div>
 
@@ -733,6 +825,35 @@ export const Expenses = () => {
         </Card>
       )}
 
+      {pageTab !== 'Summary' && projectSpend.length > 0 && (
+        <Card className="rounded-2xl border-0 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/60" data-testid="expense-project-spend">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">Spend by job</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Rejected expenses are left out. This shows how much has been claimed against each lead or service job.</p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="py-2 pr-3">Job</th>
+                  <th className="py-2 pr-3">Type</th>
+                  <th className="py-2 pr-3 text-right">Expenses</th>
+                  <th className="py-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {projectSpend.map((row) => (
+                  <tr key={row.key} className="border-b border-border">
+                    <td className="py-2 pr-3 font-medium text-foreground">{row.label}</td>
+                    <td className="py-2 pr-3">{row.kind}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{row.count}</td>
+                    <td className="py-2 text-right font-semibold tabular-nums">₹{row.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
       {pageTab === 'Summary' && user?.role === 'Admin' ? (
         <Card className="overflow-hidden rounded-2xl border-0 bg-white shadow-[0_4px_24px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/60">
           <div className="border-b border-border bg-gradient-to-r from-slate-50/80 to-white px-5 py-4 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
@@ -847,6 +968,7 @@ export const Expenses = () => {
                                         <div className="min-w-[140px] flex-1">
                                           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Category</p>
                                           <p className="font-semibold text-foreground">{expense.category}</p>
+                                          <p className="text-xs text-muted-foreground">{workDetails(expense)}</p>
                                         </div>
                                         <div className="min-w-[100px] flex-1">
                                           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Amount</p>
@@ -1039,11 +1161,12 @@ export const Expenses = () => {
                   <p className="text-xs text-slate-400">Select a row to preview the receipt and notes.</p>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[860px] border-collapse text-left text-sm">
+                  <table className="w-full min-w-[980px] border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-border bg-muted/80 text-xs font-bold uppercase tracking-wide text-muted-foreground">
                         <th className="px-3 py-3">Employee</th>
                         <th className="px-3 py-3">Category</th>
+                        <th className="px-3 py-3">Work details</th>
                         <th className="px-3 py-3">Date</th>
                         <th className="px-3 py-3 text-right">Amount</th>
                         <th className="max-w-[200px] px-3 py-3">Description</th>
@@ -1054,7 +1177,7 @@ export const Expenses = () => {
                     <tbody>
                       {filteredExpenses.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                          <td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">
                             No requests match this filter.
                           </td>
                         </tr>
@@ -1088,6 +1211,9 @@ export const Expenses = () => {
                               </div>
                             </td>
                             <td className="px-3 py-3 text-foreground">{exp.category}</td>
+                            <td className="max-w-[260px] px-3 py-3 text-foreground" title={workDetails(exp)}>
+                              <span className="line-clamp-2">{workDetails(exp)}</span>
+                            </td>
                             <td className="px-3 py-3 text-foreground">
                               {exp.created_at
                                 ? new Date(exp.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
@@ -1127,6 +1253,7 @@ export const Expenses = () => {
                         {exp.category}
                         <span className="text-slate-400"> · </span>
                         <span className="tabular-nums text-foreground">₹{Number(exp.amount).toLocaleString('en-IN')}</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">{workDetails(exp)}</span>
                       </p>
                     </div>
                     {(() => {
@@ -1360,6 +1487,12 @@ export const Expenses = () => {
                             No receipt uploaded yet.
                           </div>
                         )}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Work details</p>
+                      <div className="mt-2 rounded-xl border border-border/90 bg-muted/50 px-3 py-2 text-sm leading-relaxed text-foreground">
+                        {workDetails(detailExpense)}
                       </div>
                     </div>
                     <div>

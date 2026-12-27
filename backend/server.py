@@ -458,6 +458,9 @@ class ExpenseModel(Base):
     amount = Column(Float)
     category = Column(String(100))
     description = Column(String(500))
+    project_type = Column(String(20), nullable=True, index=True)  # lead | service
+    project_id = Column(String(36), nullable=True, index=True)
+    project_label = Column(String(300), nullable=True)
     receipt_path = Column(String(500), nullable=True)
     attachment_path_1 = Column(String(500), nullable=True)
     attachment_path_2 = Column(String(500), nullable=True)
@@ -1666,6 +1669,31 @@ def migrate_expenses_add_attachments():
         print(f"Migration error for expenses attachments: {e}")
 
 _safe_migrate(migrate_expenses_add_attachments)
+def migrate_expenses_add_project():
+    """Add lead / service project columns to expenses if missing."""
+    from sqlalchemy import text, inspect
+    try:
+        inspector = inspect(engine)
+        existing_columns = [col['name'] for col in inspector.get_columns('expenses')]
+        new_cols = [
+            ('project_type', 'VARCHAR(20)'),
+            ('project_id', 'VARCHAR(36)'),
+            ('project_label', 'VARCHAR(300)'),
+        ]
+        with engine.connect() as conn:
+            for col_name, typ in new_cols:
+                if col_name not in existing_columns:
+                    try:
+                        conn.execute(text(f"ALTER TABLE expenses ADD COLUMN {col_name} {typ}"))
+                        conn.commit()
+                        print(f"Added column {col_name} to expenses table")
+                    except Exception as alter_err:
+                        print(f"Could not add column {col_name}: {alter_err}")
+                        conn.rollback()
+    except Exception as e:
+        print(f"Migration error for expenses project columns: {e}")
+
+_safe_migrate(migrate_expenses_add_project)
 def migrate_leaves_add_attachment():
     """Add attachment_path column to leaves if missing."""
     from sqlalchemy import text, inspect
@@ -2104,6 +2132,7 @@ DEFAULT_PERMISSION_KEYS = [
     "outstanding", "cgw-flow-metre", "stock-management", "business-potential",
     "bpo-desk", "bpo-site-visit", "operations",
     "service-maintenance", "service-maintenance-edit", "service-maintenance-coordinate", "service-maintenance-manage",
+    "site-visit",
 ]
 
 def seed_roles_if_needed():
@@ -3120,6 +3149,10 @@ class Expense(BaseModel):
     amount: float
     category: str
     description: str
+    project_type: Optional[str] = None
+    project_id: Optional[str] = None
+    project_label: Optional[str] = None
+    work_details: Optional[str] = None
     receipt_path: Optional[str] = None
     attachment_path_1: Optional[str] = None
     attachment_path_2: Optional[str] = None
@@ -3145,6 +3178,8 @@ class ExpenseCreate(BaseModel):
     amount: float
     category: str
     description: str
+    project_type: str
+    project_id: str
 
 class ExpenseAction(BaseModel):
     status: Literal['Partially-Approved', 'Accountant-Approved', 'Approved', 'Rejected']
@@ -11809,16 +11844,78 @@ def preview_raster_attachment(file_url: str, current_user: UserModel = Depends(g
 
 # ============= EXPENSE ROUTES =============
 
+@api_router.get('/expenses/project-options')
+def expense_project_options(current_user: UserModel = Depends(get_current_user), db: Session = Depends(get_db)):
+    from expense_projects import project_options
+    return project_options(db, current_user)
+
+
+@api_router.get('/expenses/by-project')
+def expenses_by_project(
+    project_type: str,
+    project_id: str,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from expense_projects import can_view_project_expenses
+    if not can_view_project_expenses(db, current_user, project_type, project_id):
+        raise HTTPException(status_code=403, detail='You cannot view expenses for this job')
+    rows = (
+        db.query(ExpenseModel)
+        .filter(ExpenseModel.project_type == project_type, ExpenseModel.project_id == project_id)
+        .order_by(ExpenseModel.created_at.desc())
+        .all()
+    )
+    total = 0.0
+    approved = 0.0
+    for row in rows:
+        amount = float(row.amount or 0)
+        if row.status == 'Rejected':
+            continue
+        total += amount
+        if row.status == 'Approved':
+            approved += amount
+        elif row.status == 'Partially-Approved':
+            approved += float(row.accountant_approved_amount or 0)
+    return {
+        'project_type': project_type,
+        'project_id': project_id,
+        'total': round(total, 2),
+        'approved': round(approved, 2),
+        'items': [
+            {
+                'id': row.id,
+                'employee_name': row.employee_name,
+                'employee_id': row.employee_id,
+                'amount': row.amount,
+                'category': row.category,
+                'description': row.description,
+                'status': row.status,
+                'created_at': row.created_at.isoformat() if row.created_at else None,
+                'project_type': row.project_type,
+                'project_id': row.project_id,
+                'project_label': row.project_label,
+            }
+            for row in rows
+        ],
+    }
+
+
 @api_router.post('/expenses', response_model=Expense)
 def create_expense(expense_data: ExpenseCreate, current_user: UserModel = Depends(get_current_user), db: Session = Depends(get_db)):
     # Receipt is now compulsory, so we'll validate it through frontend
     # and require it to be uploaded in the next step
+    from expense_projects import resolve_project
+    project = resolve_project(db, current_user, expense_data.project_type, expense_data.project_id)
     new_expense = ExpenseModel(
         employee_id=expense_data.employee_id,
         employee_name=expense_data.employee_name,
         amount=expense_data.amount,
         category=expense_data.category,
-        description=expense_data.description
+        description=expense_data.description,
+        project_type=project['project_type'],
+        project_id=project['project_id'],
+        project_label=project['project_label'],
     )
     db.add(new_expense)
     db.commit()
@@ -11918,7 +12015,15 @@ def get_expenses(
         query = query.filter(ExpenseModel.employee_id == employee_id)
     if status:
         query = query.filter(ExpenseModel.status == status)
-    return query.order_by(ExpenseModel.created_at.desc()).all()
+    rows = query.order_by(ExpenseModel.created_at.desc()).all()
+    from expense_projects import work_details_for_expenses
+    details = work_details_for_expenses(db, rows)
+    out = []
+    for row in rows:
+        item = Expense.model_validate(row, from_attributes=True)
+        item.work_details = details.get(row.id) or None
+        out.append(item)
+    return out
 
 @api_router.put('/expenses/{expense_id}/action', response_model=Expense)
 def update_expense_status(
@@ -13879,12 +13984,6 @@ def update_lead_workflow(
         ))
     db.commit()
     db.refresh(lead)
-    if new_stage == 'closed_won':
-        try:
-            from operations import ensure_operation_for_won_lead
-            ensure_operation_for_won_lead(db, lead, current_user)
-        except Exception as exc:
-            logging.exception('Auto-create operation from closed_won failed: %s', exc)
     return _normalize_lead_for_response(lead, db)
 
 
@@ -14206,12 +14305,6 @@ def update_lead(
     
     db.commit()
     db.refresh(lead)
-    if status_changed and new_status == 'Won':
-        try:
-            from operations import ensure_operation_for_won_lead
-            ensure_operation_for_won_lead(db, lead, current_user)
-        except Exception as exc:
-            logging.exception('Auto-create operation from Won lead failed: %s', exc)
     return _normalize_lead_for_response(lead, db)
 
 @api_router.delete('/leads/{lead_id}')

@@ -1344,13 +1344,17 @@ function normalizeOfferRevisions(stored) {
   if (!base) {
     base = stripOfferRevisionSuffix(list[0].offer_no) || generateOfferBaseNumber();
   }
+  const seenIds = new Set();
   return list.map((r, i) => {
     const idx = Number.isFinite(Number(r.revision_index)) ? Number(r.revision_index) : i;
     const rowBase = String(r.lead_offer_base || base).trim() || base;
     const existingNo = String(r.offer_no || '').trim();
+    let id = String(r.id || existingNo || `or-legacy-${idx}`);
+    if (seenIds.has(id)) id = `${id}-${idx}`;
+    seenIds.add(id);
     return {
       ...r,
-      id: r.id || existingNo || `or-legacy-${idx}`,
+      id,
       revision_index: idx,
       lead_offer_base: rowBase,
       offer_no: existingNo || formatOfferRevisionNumber(rowBase, idx),
@@ -1608,10 +1612,44 @@ export function buildOfferRevisionEntry(bom, _marginPct, stage = 'offer_revision
   };
 }
 
+function attachmentHref(row) {
+  return String(row?.file_url || row?.url || '').trim();
+}
+
+function normalizeOfferAttachment(row, index) {
+  if (!row || typeof row !== 'object') return null;
+  const fileUrl = attachmentHref(row);
+  const fileName = String(row.file_name || row.name || '').trim();
+  if (!fileUrl && !fileName) return null;
+  return {
+    ...row,
+    id: row.id || `offer-file-${index}`,
+    file_url: fileUrl,
+    file_name: fileName || 'Offer attachment',
+  };
+}
+
 export function revisionAttachments(rev) {
-  if (Array.isArray(rev?.attachments) && rev.attachments.length) return rev.attachments;
-  if (rev?.attachment?.file_url) return [rev.attachment];
-  return [];
+  const rows = [];
+  if (Array.isArray(rev?.attachments) && rev.attachments.length) {
+    rev.attachments.forEach((row, index) => {
+      const normalized = normalizeOfferAttachment(row, index);
+      if (normalized) rows.push(normalized);
+    });
+  } else if (rev?.attachment) {
+    const normalized = normalizeOfferAttachment(rev.attachment, 0);
+    if (normalized) rows.push(normalized);
+  }
+  const sentUrl = String(rev?.last_offer_email?.file_url || '').trim();
+  if (sentUrl && !rows.some((row) => row.file_url === sentUrl)) {
+    rows.push({
+      id: `sent-offer-${rev?.id || sentUrl}`,
+      file_url: sentUrl,
+      file_name: rev.last_offer_email.file_name || 'Offer.pdf',
+      file_type: 'application/pdf',
+    });
+  }
+  return rows;
 }
 
 export function revisionProofOfOfferAttachments(rev) {

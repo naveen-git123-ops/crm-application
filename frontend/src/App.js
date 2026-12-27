@@ -35,6 +35,8 @@ import { Operations } from '@/pages/Operations';
 import { OperationWorkspace } from '@/pages/OperationWorkspace';
 import { ServiceMaintenance } from '@/pages/ServiceMaintenance';
 import { ServiceRequestDetail } from '@/pages/ServiceRequestDetail';
+import { SiteVisits } from '@/pages/SiteVisits';
+import { userCanAccessSiteVisits } from '@/lib/permissions';
 
 function App() {
   return (
@@ -242,6 +244,15 @@ function App() {
                   element={
                     <ProtectedRoute requiredPermission="service-maintenance">
                       <ServiceRequestDetail />
+                    </ProtectedRoute>
+                  }
+                />
+
+                <Route
+                  path="/site-visits"
+                  element={
+                    <ProtectedRoute allow={userCanAccessSiteVisits}>
+                      <SiteVisits />
                     </ProtectedRoute>
                   }
                 />

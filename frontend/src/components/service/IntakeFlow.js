@@ -107,6 +107,7 @@ function VisitDetailsPanel({ ctx, canRecord }) {
     acknowledged: Boolean(ack.acknowledged),
     name: ack.name || s.contact_person || '',
     notes: ack.notes || '',
+    site: ack.site || s.site_address || '',
     visit_date: intake.site_visit_date || today(),
     visited_by: intake.site_visited_by || '',
     findings: intake.site_visit_findings || '',
@@ -121,6 +122,7 @@ function VisitDetailsPanel({ ctx, canRecord }) {
     if (!form.acknowledged) out.push('Tick that the customer acknowledged the site visit');
     if (!form.name.trim()) out.push('Enter who acknowledged the site visit');
     if (!form.notes.trim()) out.push('Acknowledgement notes are required');
+    if (!form.site.trim()) out.push('Enter the site where the acknowledgement was made');
     if (!file && ackFiles.length === 0) out.push('Attach the customer acknowledgement file');
     if (!form.visit_date) out.push('Enter the visit date');
     if (!form.findings.trim()) out.push('Write what was found on the visit');
@@ -130,7 +132,7 @@ function VisitDetailsPanel({ ctx, canRecord }) {
     try {
       await run(() => serviceApi.post(`/service-requests/${s.id}/intake`, {
         site_visit_required: true,
-        site_visit_acknowledgement: { acknowledged: true, name: form.name, notes: form.notes },
+        site_visit_acknowledgement: { acknowledged: true, name: form.name, notes: form.notes, site: form.site },
       }));
       if (file) {
         const upload = new FormData();
@@ -167,6 +169,7 @@ function VisitDetailsPanel({ ctx, canRecord }) {
         <FieldGrid>
           <FormField field={{ key: 'sv-ack-name', label: 'Acknowledged by', type: 'text', required: true }} value={form.name} onChange={set('name')} />
           <FormField field={{ key: 'sv-ack-notes', label: 'Acknowledgement notes', type: 'textarea', required: true, wide: true }} value={form.notes} onChange={set('notes')} />
+          <FormField field={{ key: 'sv-ack-site', label: 'Site', type: 'text', required: true }} value={form.site} onChange={set('site')} />
         </FieldGrid>
         <div>
           <label className="block text-xs font-medium text-muted-foreground" htmlFor="sv-ack-file">
@@ -246,7 +249,7 @@ function MomPanel({ ctx, canRecord, onSaved }) {
  * Overview of a request that has no service type yet: call details, then the steps in order. Finished steps collapse to
  * a summary. `serviceStep` is the form that picks the service and saves it.
  */
-export function IntakeFlow({ ctx, serviceStep }) {
+export function IntakeFlow({ ctx, serviceStep, assignStep }) {
   const { detail, caps } = ctx;
   const s = detail.service;
   const intake = detail.data?.intake || {};
@@ -287,6 +290,7 @@ export function IntakeFlow({ ctx, serviceStep }) {
         >
           {intake.site_visit_required ? 'Required' : 'Not required'}
           {intake.site_visit_required && ack.name ? ` · acknowledged by ${ack.name}` : ''}
+          {intake.site_visit_required && ack.site ? ` · ${ack.site}` : ''}
         </Summary>
       )}
       {(current === 'visit' || changing === 'visit') && (
@@ -315,6 +319,11 @@ export function IntakeFlow({ ctx, serviceStep }) {
         </Summary>
       )}
       {(current === 'mom' || changing === 'mom') && <MomPanel ctx={ctx} canRecord={canRecord} onSaved={() => setChanging('')} />}
+
+      {done.assign && s.assigned_name && (
+        <Summary icon={NotebookPen} title="Assigned engineer">{s.assigned_name}</Summary>
+      )}
+      {current === 'assign' && changing === '' && assignStep}
 
       {current === 'service' && changing === '' && (
         <>

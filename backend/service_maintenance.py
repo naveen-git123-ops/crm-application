@@ -782,6 +782,7 @@ def _intake_doc(data: Dict[str, Any]) -> Dict[str, Any]:
             'acknowledged': bool(ack_in.get('acknowledged')),
             'name': _s(ack_in.get('name')) or None,
             'notes': _s(ack_in.get('notes')) or None,
+            'site': _s(ack_in.get('site')) or None,
         }
     return doc
 
@@ -1626,7 +1627,10 @@ def assign_technician(db: Session, svc, actor: Actor, caps: Dict[str, bool], *, 
     if not caps.get('coordinate'):
         raise ServiceError('Only a service coordinator can assign technicians', 403)
     if not _s(svc.service_type):
-        raise ServiceError('Record the service type and product details before assigning a technician', 409)
+        intake = _loads(svc.data_json, {}).get('intake') if isinstance(_loads(svc.data_json, {}), dict) else {}
+        intake = intake if isinstance(intake, dict) else {}
+        if not _s((intake.get('mom') or {}).get('notes')):
+            raise ServiceError('Record the MOM notes before assigning a technician', 409)
     if svc.status in rules.TERMINAL_STATUSES:
         raise ServiceError(f'A {svc.status.lower()} request cannot be reassigned', 409)
     if not employee or not employee.get('employee_id'):
@@ -1721,13 +1725,13 @@ def update_section(db: Session, svc, section: str, value: Any, actor: Actor, cap
             return isinstance(track.get(key), dict) and bool(track[key].get('saved'))
 
         claim = track.get('claim') if isinstance(track.get('claim'), dict) else {}
-        at_vendor = (track.get('in_warranty') is True and _saved('sent') and not _saved('from_vendor')
+        at_vendor = (_saved('sent') and not _saved('from_vendor')
                      and claim.get('status') != 'Rejected')
         if at_vendor and svc.status in ('Assigned', 'Scheduled', 'In Progress', 'New'):
             old = svc.status
             svc.status = 'Waiting for Vendor'
             add_history(db, svc.id, 'status_change', actor, from_status=old, to_status='Waiting for Vendor',
-                        reason='Product sent to the vendor for a warranty claim')
+                        reason='Product sent to the vendor')
         elif not at_vendor and svc.status == 'Waiting for Vendor':
             svc.status = 'In Progress'
             add_history(db, svc.id, 'status_change', actor, from_status='Waiting for Vendor', to_status='In Progress',
@@ -2133,7 +2137,7 @@ def _report_sections(core: Dict[str, Any]) -> List[Dict[str, Any]]:
                 ('Inspection date', entry.get('inspection_date')), ('Technician', entry.get('technician')),
                 ('Initial condition', entry.get('initial_condition')),
                 ('Problem verified', entry.get('problem_verified')), ('Troubleshooting steps', entry.get('steps')),
-                ('Fault identified', entry.get('fault_identified')), ('Root cause', entry.get('root_cause')),
+                ('Problem', entry.get('fault_identified')), ('Root cause', entry.get('root_cause')),
                 ('Required repair', entry.get('required_repair')), ('Parts required', entry.get('parts_required')),
                 ('Repair feasibility', entry.get('feasibility')), ('Repair location', entry.get('repair_location')),
                 ('Remarks', entry.get('technician_remarks'))]),
@@ -2142,7 +2146,10 @@ def _report_sections(core: Dict[str, Any]) -> List[Dict[str, Any]]:
         sections.append({'title': 'Work performed', 'rows': _rows([
             ('Start', work.get('start_at')), ('End', work.get('end_at')), ('Technician', work.get('technician')),
             ('Troubleshooting performed', work.get('troubleshooting_performed')),
-            ('Repair actions', work.get('repair_actions')), ('Parts replaced', work.get('parts_replaced')),
+            ('What we do', work.get('repair_actions')),
+            ('Replace / add component', work.get('component_replaced')),
+            ('Component details', work.get('component_details')),
+            ('Parts replaced', work.get('parts_replaced')),
             ('Spare parts used', work.get('spares_used')), ('Configuration changes', work.get('config_changes')),
             ('Tests conducted', work.get('tests')), ('Results', work.get('results')),
             ('Repair status', work.get('repair_status')), ('Work pending', work.get('pending')),
@@ -2541,6 +2548,8 @@ def progress_of(svc) -> Dict[str, Any]:
     if visit_needed is True:
         first_steps.append(('Site visit details', classified or bool(intake.get('site_visit_done'))))
     first_steps.append(('MOM notes', classified or bool(_s((intake.get('mom') or {}).get('notes')))))
+    if svc.customer_type != rules.CUSTOMER_NEW:
+        first_steps.append(('Assigned engineer', classified or bool(svc.assigned_employee_id)))
     first_steps.append(('Installation' if svc.customer_type == rules.CUSTOMER_NEW else 'Repair or troubleshoot', classified))
     if svc.status == 'Draft':
         steps = [('Draft', False)]
@@ -2581,9 +2590,13 @@ def progress_of(svc) -> Dict[str, Any]:
         steps = first_steps + [(label, done) for _, label, done in rules.repair_track_steps(service_dict(svc), doc)]
     else:
         work = doc.get('work') if isinstance(doc.get('work'), dict) else {}
-        steps = first_steps + [('Assign technician', bool(svc.assigned_employee_id)),
-                               ('Work', bool(doc.get('troubleshooting') or doc.get('amc') or work)),
-                               ('Resolve ticket', finished)]
+        final = doc.get('final_test') if isinstance(doc.get('final_test'), dict) else {}
+        steps = first_steps + [
+            ('Assigned engineer', bool(svc.assigned_employee_id)),
+            ('Troubleshoot', bool(doc.get('troubleshooting')) and bool(work.get('repair_actions') or work.get('troubleshooting_performed'))),
+            ('Testing / trial', final.get('outcome') == 'Passed'),
+            ('Token close', finished),
+        ]
     total = len(steps)
     index = next((i for i, (_, done) in enumerate(steps) if not done), total - 1)
     return {'stage': steps[index][0], 'step': index + 1, 'steps': total,

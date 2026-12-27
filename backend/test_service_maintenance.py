@@ -316,7 +316,7 @@ def call_payload(**extra):
         'customer_notes': 'Called this morning',
         'site_visit_required': True,
         'site_visit_acknowledgement': {
-            'acknowledged': True, 'name': 'Ravi', 'notes': 'Agreed to a visit',
+            'acknowledged': True, 'name': 'Ravi', 'notes': 'Agreed to a visit', 'site': 'Plot 1, MIDC',
         },
     }
     base.update(extra)
@@ -350,7 +350,7 @@ def test_service_type_waits_until_the_site_visit_is_done(db):
     assert 'site visit' in str(exc.value).lower()
     with pytest.raises(ServiceError) as exc:
         sm.assign_technician(db, svc, COORD_USER, COORD, employee=TECHNICIAN)
-    assert 'service type' in str(exc.value).lower()
+    assert 'mom' in str(exc.value).lower()
     with pytest.raises(ServiceError) as exc:
         sm.complete_site_visit(db, svc, {'findings': 'Panel is burnt'}, COORD_USER, COORD)
     assert 'acknowledgement' in str(exc.value).lower()
@@ -369,6 +369,19 @@ def test_service_type_waits_until_the_site_visit_is_done(db):
     assert kept['inspection']['checklist']
     sm.assign_technician(db, svc, COORD_USER, COORD, employee=TECHNICIAN)
     assert svc.status == 'Assigned' and svc.assigned_name == 'Technician'
+
+
+def test_existing_customer_assigns_the_engineer_after_mom(db):
+    svc, _ = sm.create_service(db, {
+        'customer_type': 'Existing', 'contact_person': 'Ravi', 'mobile': '9876543210',
+        'site_address': 'Plot 1, MIDC', 'problem_description': 'Pump does not start',
+        'site_visit_required': False,
+    }, COORD_USER, customer=CUSTOMER)
+    sm.save_mom(db, svc, {'notes': 'Engineer should inspect the pump'}, COORD_USER, COORD)
+    assert sm.progress_of(svc)['stage'] == 'Assigned engineer'
+    sm.assign_technician(db, svc, COORD_USER, COORD, employee=TECHNICIAN)
+    assert svc.assigned_name == 'Technician'
+    assert sm.progress_of(svc)['stage'] == 'Repair or troubleshoot'
 
 
 def test_site_visit_acknowledgement_notes_are_required(db):
@@ -415,44 +428,66 @@ def _stage(svc):
     return sm.progress_of(svc)['stage']
 
 
-def test_repair_in_warranty_is_collected_sent_claimed_and_returned(db):
+def test_repair_in_warranty_is_collected_inspected_sent_and_returned(db):
     svc = new_repair(db)
-    assert _stage(svc) == 'Assign technician'
-    assign(db, svc)
+    assert _stage(svc) == 'Collect from client or Resoline'
+    _track(db, svc, {'arrival_mode': 'client'})
+    assert _stage(svc) == 'Collection and received copy'
+    _track(db, svc, {'collected': {
+        'date': '2026-12-08', 'transport': 'Courier', 'received_by': 'Asha',
+        'brought_from': 'Client site', 'product_details': 'Pump', 'file_name': 'receive.pdf', 'saved': True,
+    }})
+    assert _stage(svc) == 'Office inspection'
+    _track(db, svc, {'office': {'cold_test': 'Does not start', 'details': 'Burnt board', 'file_name': 'office.jpg', 'saved': True}})
     assert _stage(svc) == 'In warranty?'
-    _track(db, svc, {'in_warranty': True})
-    assert svc.status == 'In Progress' and _stage(svc) == 'Collected from client'
-    _track(db, svc, {'collected': {'date': '2026-12-08', 'by': 'Asha', 'saved': True}})
+    assign(db, svc)
+    _track(db, svc, {'in_warranty': True, 'warranty_info': {'invoice_no': 'INV-1'}})
+    assert svc.status == 'In Progress' and _stage(svc) == 'Stand by product'
+    _track(db, svc, {'standby_required': False, 'standby': {'saved': True}})
     assert _stage(svc) == 'Sent to vendor'
-    _track(db, svc, {'sent': {'date': '2026-12-09', 'vendor_name': 'Acme', 'claim_no': 'W-1', 'saved': True}})
-    assert svc.status == 'Waiting for Vendor' and _stage(svc) == 'Warranty claim'
-    _track(db, svc, {'claim': {'status': 'Under review'}})
-    assert _stage(svc) == 'Warranty claim'
-    _track(db, svc, {'claim': {'status': 'Repaired', 'date': '2026-12-15'}})
-    assert _stage(svc) == 'Received from vendor'
+    _track(db, svc, {'sent': {'date': '2026-12-09', 'vendor_name': 'Acme', 'saved': True}})
+    assert svc.status == 'Waiting for Vendor' and _stage(svc) == 'Received from vendor'
     _track(db, svc, {'from_vendor': {'date': '2026-12-16', 'saved': True}})
     assert svc.status == 'In Progress' and _stage(svc) == 'Returned to client'
     blockers = rules.work_blockers(sm.build_ctx(db, svc))
     assert any('Returned to client' in item for item in blockers)
     _track(db, svc, {'delivered': {'date': '2026-12-17', 'received_by': 'Ravi', 'saved': True}})
     assert not any('Complete the step' in item for item in rules.work_blockers(sm.build_ctx(db, svc)))
-    assert _stage(svc) == 'Resolve ticket'
+    assert _stage(svc) == 'Token close'
 
 
-def test_repair_out_of_warranty_is_brought_to_the_warehouse_and_repaired(db):
+def test_resoline_collect_assigns_a_technician_before_the_office_inspection(db):
+    svc = new_repair(db)
+    _track(db, svc, {'arrival_mode': 'resoline'})
+    assert _stage(svc) == 'Assign technician and schedule'
+    assign(db, svc)
+    assert _stage(svc) == 'Assign technician and schedule'
+    _track(db, svc, {'schedule': {'date': '2026-12-08', 'time': '10:30', 'saved': True}})
+    assert _stage(svc) == 'Product reached office'
+
+
+def test_repair_out_of_warranty_quotes_the_customer_then_returns_the_product(db):
     svc = new_repair(db)
     assign(db, svc)
-    _track(db, svc, {'in_warranty': False})
-    assert _stage(svc) == 'Brought to warehouse'
-    _track(db, svc, {'collected': {'date': '2026-12-08', 'saved': True}})
-    assert _stage(svc) == 'Repair work'
-    _track(db, svc, {'repair': {'work_done': 'Bearing replaced', 'saved': True}})
-    assert _stage(svc) == 'Returned to client'
-    assert not any('Sent to vendor' in label for label in
-                   (label for _, label, _ in rules.repair_track_steps(sm.service_dict(svc), sm._loads(svc.data_json, {}))))
+    _track(db, svc, {'arrival_mode': 'client', 'collected': {'saved': True},
+                     'office': {'saved': True}, 'in_warranty': False})
+    assert _stage(svc) == 'Sent to vendor'
+    _track(db, svc, {'sent': {'saved': True}})
+    assert _stage(svc) == 'Damage component details and price'
+    _track(db, svc, {'damage': {'details': 'Burnt board', 'price': '4500', 'saved': True}})
+    assert _stage(svc) == 'Expected date and time'
+    _track(db, svc, {'expected': {'date': '2026-12-20', 'time': '16:00', 'saved': True}})
+    assert _stage(svc) == 'Generate service quote'
+    _track(db, svc, {'quote': {'amount': '4500', 'notes': 'Board replacement', 'saved': True}})
+    assert _stage(svc) == 'Send quote to customer'
+    _track(db, svc, {'quote_sent': {'date': '2026-12-12', 'revision': '2', 'notes': 'Revised quote sent', 'saved': True}})
+    assert _stage(svc) == 'Received from vendor'
+    labels = [label for _, label, _ in rules.repair_track_steps(sm.service_dict(svc), sm._loads(svc.data_json, {}))]
+    assert 'Send quote to customer' in labels
+    assert 'Repair work' not in labels
 
 
-def test_rejected_warranty_claim_can_fall_back_to_a_warehouse_repair(db):
+def test_earlier_warranty_track_keeps_its_steps(db):
     svc = new_repair(db)
     assign(db, svc)
     _track(db, svc, {'in_warranty': True, 'collected': {'saved': True},
@@ -608,7 +643,7 @@ def test_site_visit_yes_goes_through_details_then_mom(db):
         sm.save_mom(db, svc, {'notes': 'Too early to write this'}, COORD_USER, COORD)
     sm.update_intake(db, svc, {
         'site_visit_required': True,
-        'site_visit_acknowledgement': {'acknowledged': True, 'name': 'Ravi', 'notes': 'Agreed'},
+        'site_visit_acknowledgement': {'acknowledged': True, 'name': 'Ravi', 'notes': 'Agreed', 'site': 'Plot 1, MIDC'},
     }, COORD_USER, COORD)
     sm.add_attachment(db, svc, file_name='ack.pdf', content=b'%PDF-1.4 ack', category='Site Visit Acknowledgement',
                       description='Agreed', actor=COORD_USER, caps=COORD, upload_fn=upload_ok)

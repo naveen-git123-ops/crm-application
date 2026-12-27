@@ -69,10 +69,11 @@ export function intakeSteps(service, data) {
   if (visit === true) {
     steps.push({ id: 'visit_details', label: 'Site visit details', done: classified || Boolean(intake.site_visit_done) });
   }
-  steps.push(
-    { id: 'mom', label: 'MOM notes', done: classified || Boolean(intake.mom?.notes) },
-    { id: 'service', label: service.customer_type === 'New' ? 'Installation' : 'Repair or troubleshoot', done: classified },
-  );
+  steps.push({ id: 'mom', label: 'MOM notes', done: classified || Boolean(intake.mom?.notes) });
+  if (service.customer_type !== 'New') {
+    steps.push({ id: 'assign', label: 'Assigned engineer', done: classified || Boolean(service.assigned_employee_id) });
+  }
+  steps.push({ id: 'service', label: service.customer_type === 'New' ? 'Installation' : 'Repair or troubleshoot', done: classified });
   return steps;
 }
 
@@ -121,14 +122,18 @@ export function usesRepairTrack(service, data) {
   return !(worked(doc.troubleshooting) || worked(doc.work) || worked(doc.final_test));
 }
 
-/**
- * In warranty: collected from the client, sent to the vendor, warranty claim, received from the vendor.
- * Not in warranty: brought to our warehouse and repaired. Both end with the product going back to the client.
- * Mirrors repair_track_steps() on the server.
- */
-export function repairTrackSteps(service, data) {
-  const doc = data && typeof data === 'object' ? data : {};
-  const track = doc.repair_track || {};
+function legacyRepairTrack(track) {
+  if (track.arrival_mode === 'client' || track.arrival_mode === 'resoline') return false;
+  const saved = (key) => Boolean(track[key]?.saved);
+  return track.in_warranty === true || track.in_warranty === false || saved('collected') || saved('sent') || saved('repair');
+}
+
+export function isLegacyRepairTrack(data) {
+  const track = data?.repair_track && typeof data.repair_track === 'object' ? data.repair_track : {};
+  return legacyRepairTrack(track);
+}
+
+function legacyRepairTrackSteps(service, track) {
   const saved = (key) => Boolean(track[key]?.saved);
   const warranty = track.in_warranty;
   const steps = [
@@ -157,6 +162,61 @@ export function repairTrackSteps(service, data) {
   return steps;
 }
 
+/**
+ * Repair steps from the service flow: arrival, office inspection, warranty, standby, vendor, return.
+ * Mirrors repair_track_steps() on the server. Jobs already on the earlier track keep that order.
+ */
+export function repairTrackSteps(service, data) {
+  const doc = data && typeof data === 'object' ? data : {};
+  const track = doc.repair_track || {};
+  if (legacyRepairTrack(track)) return legacyRepairTrackSteps(service, track);
+  const saved = (key) => Boolean(track[key]?.saved);
+  const arrival = track.arrival_mode;
+  const warranty = track.in_warranty;
+  const standby = track.standby_required;
+  const steps = [
+    { id: 'arrival', label: 'Collect from client or Resoline', done: arrival === 'client' || arrival === 'resoline' },
+  ];
+  if (arrival === 'resoline') {
+    steps.push({
+      id: 'assign',
+      label: 'Assign technician and schedule',
+      done: Boolean(service.assigned_employee_id) && saved('schedule'),
+    });
+  }
+  if (arrival === 'client' || arrival === 'resoline') {
+    steps.push(
+      { id: 'collection', label: arrival === 'client' ? 'Collection and received copy' : 'Product reached office', done: saved('collected') },
+      { id: 'office', label: 'Office inspection', done: saved('office') },
+    );
+  }
+  steps.push({ id: 'warranty', label: 'In warranty?', done: warranty === true || warranty === false });
+  if (warranty === true) {
+    const standbyDone = (standby === true || standby === false) && (standby === false || saved('standby'));
+    steps.push(
+      { id: 'standby', label: 'Stand by product', done: standbyDone },
+      { id: 'sent', label: 'Sent to vendor', done: saved('sent') },
+      { id: 'from_vendor', label: 'Received from vendor', done: saved('from_vendor') },
+    );
+  } else if (warranty === false) {
+    steps.push(
+      { id: 'sent', label: 'Sent to vendor', done: saved('sent') },
+      { id: 'damage', label: 'Damage component details and price', done: saved('damage') },
+      { id: 'expected', label: 'Expected date and time', done: saved('expected') },
+      { id: 'quote', label: 'Generate service quote', done: saved('quote') },
+      { id: 'quote_sent', label: 'Send quote to customer', done: saved('quote_sent') },
+      { id: 'from_vendor', label: 'Received from vendor', done: saved('from_vendor') },
+    );
+  }
+  if (warranty === true || warranty === false) {
+    steps.push(
+      { id: 'delivered', label: 'Returned to client', done: saved('delivered') },
+      { id: 'resolve', label: 'Token close', done: ['Completed', 'Closed'].includes(service.status) },
+    );
+  }
+  return steps;
+}
+
 /** Steps for requests that are not on the repair supply path. Mirrors progress_of() on the server. */
 export function serviceSteps(service, data) {
   const first = intakeSteps(service, data);
@@ -175,11 +235,11 @@ function workflowSteps(service, data) {
   if (service.workflow === 'repair') {
     const entries = Array.isArray(doc.troubleshooting) ? doc.troubleshooting : [];
     return [
-      { id: 'assign', label: 'Assign technician', done: assigned },
-      { id: 'diagnose', label: 'Inspect and diagnose', done: entries.some((entry) => entry.fault_identified) },
-      { id: 'work', label: 'Repair work', done: (doc.work || {}).status === 'Completed' || (doc.work || {}).repair_status === 'Completed' },
-      { id: 'test', label: 'Final test', done: (doc.final_test || {}).outcome === 'Passed' },
-      { id: 'resolve', label: 'Resolve ticket', done: finished },
+      { id: 'assign', label: 'Assigned engineer', done: assigned },
+      { id: 'diagnose', label: 'Troubleshoot', done: entries.some((entry) => entry.fault_identified) && Boolean((doc.work || {}).repair_actions || (doc.work || {}).troubleshooting_performed) },
+      { id: 'test', label: 'Testing / trial', done: (doc.final_test || {}).outcome === 'Passed' },
+      { id: 'report', label: 'Generate service report', done: doc.report?.status === 'Submitted' || finished },
+      { id: 'resolve', label: 'Token close', done: finished },
     ];
   }
   return [
@@ -195,9 +255,10 @@ const STEP_TABS = {
     follow_up: 'overview', received: 'overview', site: 'inspection', resolve: 'overview',
   },
   repair: {
-    assign: 'overview', diagnose: 'inspection', work: 'worklog', test: 'worklog', resolve: 'overview',
+    assign: 'overview', diagnose: 'inspection', work: 'worklog', test: 'worklog', report: 'report', resolve: 'overview',
     warranty: 'overview', collected: 'overview', sent: 'overview', claim: 'overview', from_vendor: 'overview',
-    repair: 'overview', delivered: 'overview',
+    repair: 'overview', delivered: 'overview', arrival: 'overview', collection: 'overview', office: 'overview',
+    standby: 'overview', damage: 'overview', expected: 'overview', quote: 'overview', quote_sent: 'overview',
   },
   amc: { assign: 'overview', work: 'inspection', resolve: 'overview' },
 };

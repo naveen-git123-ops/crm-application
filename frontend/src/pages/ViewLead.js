@@ -14,6 +14,7 @@ import { isCarryAndOrder, leadNeedsVendor } from '@/lib/leadUtils';
 import { workflowStageLabel } from '@/lib/carryOrderWorkflow';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { API_ENDPOINT } from '@/lib/apiConfig';
+import { ProjectExpenses } from '@/components/ProjectExpenses';
 
 const API = API_ENDPOINT;
 
@@ -160,7 +161,13 @@ export default function ViewLead() {
             </Link>
           </Button>
         )}
-        {userHasPermission(user, 'operations') && lead?.status === 'Won' && !linkedOperation && (
+        {lead?.status === 'Won' && !linkedOperation && lead.workflow_stage === 'closed_won' && !lead.workflow_payload?.pipeline_terminal_confirmed && (
+          <span className="text-xs font-medium text-amber-800">Complete the Won screen to send this lead to Operations.</span>
+        )}
+        {lead?.status === 'Won' && !linkedOperation && !(lead.workflow_stage === 'closed_won' && !lead.workflow_payload?.pipeline_terminal_confirmed) && !userHasPermission(user, 'operations') && (
+          <span className="text-xs font-medium text-emerald-800">This won lead is on the Operations screen.</span>
+        )}
+        {userHasPermission(user, 'operations') && lead?.status === 'Won' && !linkedOperation && !(lead.workflow_stage === 'closed_won' && !lead.workflow_payload?.pipeline_terminal_confirmed) && (
           <Button
             size="sm"
             disabled={creatingOp}
@@ -168,18 +175,18 @@ export default function ViewLead() {
               setCreatingOp(true);
               try {
                 const { data } = await axios.post(`${API}/operations/from-lead/${lead.id}`, {}, { headers: authHeader() });
-                toast.success(`${data.operation_code} created`);
+                toast.success(`${data.operation_code} started`);
                 setLinkedOperation(data);
                 navigate(`/operations/${data.id}`);
               } catch (err) {
-                toast.error(getApiErrorMessage(err, 'Could not create operation'));
+                toast.error(getApiErrorMessage(err, 'Could not start the operation'));
               } finally {
                 setCreatingOp(false);
               }
             }}
           >
             <ClipboardList className="h-4 w-4 mr-1" />
-            {creatingOp ? 'Creating…' : 'Create operation'}
+            {creatingOp ? 'Starting…' : 'Start operation'}
           </Button>
         )}
         {canEdit && (
@@ -254,6 +261,8 @@ export default function ViewLead() {
           {lead.id}
         </span>
       </div>
+
+      <ProjectExpenses projectType="lead" projectId={lead.id} />
 
       <CarryOrderWorkspace
         embedded

@@ -57,6 +57,21 @@ export function userHasPermission(user, permissionKey) {
   return normalizeUserPermissions(user).includes(permissionKey);
 }
 
+/** Site Visit is for technicians and for people who assign visits from leads or service. */
+export function userCanAccessSiteVisits(user) {
+  if (!user) return false;
+  if (isAdminUser(user) || normalizeRole(user) === 'manager') return true;
+  return [
+    'site-visit',
+    'leads',
+    'service-maintenance',
+    'service-maintenance-edit',
+    'service-maintenance-coordinate',
+    'service-maintenance-manage',
+    'tasks',
+  ].some((key) => userHasPermission(user, key));
+}
+
 /** One CGWA permission unlocks Create, Drafts, and View. */
 export function userCanManageCgw(user) {
   return userHasPermission(user, 'cgw-flow-metre');

@@ -658,11 +658,37 @@ def seed_default_tasks(db: Session, op: OperationModel, user):
     op.current_stage = stages_for(op.operation_type)[1] if len(stages_for(op.operation_type)) > 1 else stages_for(op.operation_type)[0]
 
 
+def _as_float(value) -> Optional[float]:
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _lead_payload(lead) -> Dict[str, Any]:
+    raw = getattr(lead, 'workflow_payload', None)
+    if isinstance(raw, dict):
+        return raw
+    payload = _json_load(raw, {})
+    return payload if isinstance(payload, dict) else {}
+
+
+def lead_ready_for_operation(lead) -> bool:
+    """A won lead waits on Operations until the Won screen is saved."""
+    if str(getattr(lead, 'status', None) or '') != 'Won':
+        return False
+    stage = str(getattr(lead, 'workflow_stage', None) or '')
+    payload = _lead_payload(lead)
+    if stage == 'closed_won' and not payload.get('pipeline_terminal_confirmed'):
+        return False
+    return True
+
+
 def _lead_win_fields(lead) -> Dict[str, Any]:
-    payload = _json_load(getattr(lead, 'workflow_payload', None), {})
-    closed = payload.get('closed_won') if isinstance(payload, dict) else {}
-    if not isinstance(closed, dict):
-        closed = {}
+    payload = _lead_payload(lead)
+    closed = payload.get('closed_won') if isinstance(payload.get('closed_won'), dict) else {}
     return {
         'po_value': closed.get('order_value') if closed.get('order_value') is not None else getattr(lead, 'value', None),
         'po_number': closed.get('po_number') or closed.get('customer_po') or '',
@@ -671,8 +697,27 @@ def _lead_win_fields(lead) -> Dict[str, Any]:
     }
 
 
+def won_lead_for_operations(lead) -> Dict[str, Any]:
+    win = _lead_win_fields(lead)
+    return {
+        'id': lead.id,
+        'company': lead.company,
+        'contact_name': lead.contact_name,
+        'phone': getattr(lead, 'phone', None),
+        'value': _as_float(win.get('po_value')) if win.get('po_value') not in (None, '') else lead.value,
+        'po_number': win.get('po_number') or '',
+        'brief_of_enquiry': getattr(lead, 'brief_of_enquiry', None),
+        'sub_category': lead.sub_category,
+        'category': lead.category,
+        'assigned_to_name': lead.assigned_to_name,
+        'assigned_to_employee_id': lead.assigned_to_employee_id,
+        'suggested_type': infer_operation_type(lead),
+        'updated_at': lead.updated_at.isoformat() if getattr(lead, 'updated_at', None) else None,
+    }
+
+
 def ensure_operation_for_won_lead(db: Session, lead, user) -> Optional['OperationModel']:
-    if not lead or (getattr(lead, 'status', None) or '') != 'Won':
+    if not lead or not lead_ready_for_operation(lead):
         return None
     existing = db.query(OperationModel).filter(OperationModel.lead_id == lead.id).first()
     if existing:
@@ -689,7 +734,7 @@ def ensure_operation_for_won_lead(db: Session, lead, user) -> Optional['Operatio
         customer_name=lead.company or lead.contact_name,
         project_name=getattr(lead, 'brief_of_enquiry', None) or lead.company,
         po_number=win.get('po_number') or None,
-        po_value=float(win['po_value']) if win.get('po_value') not in (None, '') else None,
+        po_value=_as_float(win.get('po_value')),
         operation_type=op_type,
         business_category=getattr(lead, 'sub_category', None) or getattr(lead, 'category', None),
         start_date=_today().isoformat(),
@@ -1197,22 +1242,12 @@ def mount_operation_routes(api_router: APIRouter):
     @api_router.get('/operations/won-leads')
     def won_leads_without_operation(current_user: UserModel = meta, db: Session = Depends(get_db)):
         used = {r.lead_id for r in db.query(OperationModel.lead_id).filter(OperationModel.lead_id.isnot(None)).all()}
-        leads = db.query(LeadModel).filter(LeadModel.status == 'Won').all()
+        leads = db.query(LeadModel).filter(LeadModel.status == 'Won').order_by(LeadModel.updated_at.desc()).all()
         out = []
         for lead in leads:
-            if lead.id in used:
+            if lead.id in used or not lead_ready_for_operation(lead):
                 continue
-            out.append({
-                'id': lead.id,
-                'company': lead.company,
-                'contact_name': lead.contact_name,
-                'value': lead.value,
-                'sub_category': lead.sub_category,
-                'category': lead.category,
-                'assigned_to_name': lead.assigned_to_name,
-                'assigned_to_employee_id': lead.assigned_to_employee_id,
-                'suggested_type': infer_operation_type(lead),
-            })
+            out.append(won_lead_for_operations(lead))
         return out
 
     @api_router.get('/operations')
@@ -1259,10 +1294,14 @@ def mount_operation_routes(api_router: APIRouter):
                 raise HTTPException(status_code=404, detail='Lead not found')
             if lead.status != 'Won':
                 raise HTTPException(status_code=400, detail='Operation can only be created from a Won lead')
+            if not lead_ready_for_operation(lead):
+                raise HTTPException(status_code=400, detail='Save the Won screen before starting the operation')
             existing = db.query(OperationModel).filter(OperationModel.lead_id == lead.id).first()
             if existing:
                 return serialize_operation(db, existing, include_children=True)
             op = ensure_operation_for_won_lead(db, lead, current_user)
+            if not op:
+                raise HTTPException(status_code=400, detail='This lead is not ready for an operation')
             if body.target_date or body.estimated_cost or body.po_number or body.operation_type:
                 if body.target_date:
                     op.target_date = body.target_date
@@ -1324,7 +1363,11 @@ def mount_operation_routes(api_router: APIRouter):
             raise HTTPException(status_code=404, detail='Lead not found')
         if lead.status != 'Won':
             raise HTTPException(status_code=400, detail='Lead must be Won before creating an operation')
+        if not lead_ready_for_operation(lead):
+            raise HTTPException(status_code=400, detail='Save the Won screen before starting the operation')
         op = ensure_operation_for_won_lead(db, lead, current_user)
+        if not op:
+            raise HTTPException(status_code=400, detail='This lead is not ready for an operation')
         return serialize_operation(db, op, include_children=True)
 
     @api_router.get('/operations/by-lead/{lead_id}')

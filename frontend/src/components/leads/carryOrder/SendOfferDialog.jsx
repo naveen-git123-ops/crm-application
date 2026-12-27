@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { Eye, Loader2, Plus, Send, Trash2 } from 'lucide-react';
@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { SearchSelect } from '@/components/ui/search-select';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { cn } from '@/lib/utils';
 
@@ -59,6 +58,7 @@ export function SendOfferDialog({
   const [saved, setSaved] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [templateChosen, setTemplateChosen] = useState(false);
+  const draftSeq = useRef(0);
 
   const inputClass = 'h-9 text-sm';
   const textareaClass =
@@ -66,16 +66,28 @@ export function SendOfferDialog({
 
   const loadDraft = async (tid) => {
     if (!leadId || !revisionId) return;
+    const requestedTemplate = tid || templateId || 'motor';
+    const requestedRevision = revisionId;
+    const seq = draftSeq.current + 1;
+    draftSeq.current = seq;
     setLoading(true);
     setLoadError('');
     try {
       const { data } = await axios.post(
         `${apiBase}/leads/${leadId}/offer-letter/draft`,
-        { revision_id: revisionId, template_id: tid || templateId || 'motor' },
+        { revision_id: requestedRevision, template_id: requestedTemplate },
         { headers: authHeader() },
       );
+      if (seq !== draftSeq.current) return;
+      const returnedTemplate = data.fields?.template_id || requestedTemplate;
+      if (returnedTemplate !== requestedTemplate) {
+        const messageText = 'Could not switch the offer template. Choose the template again.';
+        setLoadError(messageText);
+        toast.error(messageText);
+        return;
+      }
       setFields(data.fields);
-      setTemplateId(data.fields?.template_id || tid || 'motor');
+      setTemplateId(returnedTemplate);
       setToEmail(data.to_email || '');
       setCcEmail(data.cc_email || data.sender_email || '');
       setSubject(data.subject || '');
@@ -84,19 +96,22 @@ export function SendOfferDialog({
       setSaved(Boolean(data.saved));
       if (Array.isArray(data.templates)) setTemplates(data.templates);
     } catch (err) {
+      if (seq !== draftSeq.current) return;
       const messageText = getApiErrorMessage(err, 'Could not load the offer draft');
       setLoadError(messageText);
       toast.error(messageText);
     } finally {
-      setLoading(false);
+      if (seq === draftSeq.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     if (!open) return undefined;
+    draftSeq.current += 1;
     setFields(null);
     setLoadError('');
     setTemplateChosen(false);
+    setLoading(false);
     let active = true;
     (async () => {
       try {
@@ -128,10 +143,17 @@ export function SendOfferDialog({
   const products = useMemo(() => fields?.products || [], [fields]);
 
   const switchTemplate = async (tid) => {
+    if (!tid) return;
     setTemplateId(tid);
     setTemplateChosen(true);
+    setFields(null);
     await loadDraft(tid);
   };
+
+  const templateChoices = templates.length ? templates : [
+    { id: 'motor', name: 'Motor / equipment offer', description: 'Techno-commercial letter with line items.' },
+    { id: 'chemical', name: 'Chemical / treatment proposal', description: 'Treatment proposal with dosing and price schedule.' },
+  ];
 
   const previewPdf = async () => {
     if (!fields) return;
@@ -218,27 +240,33 @@ export function SendOfferDialog({
           </Button>
         </div>
 
-        {!templateChosen ? (
-          <div className="space-y-3">
-            <p className="text-sm text-foreground">Select the offer template for this letter. The letterhead stays the same. The content changes with the template you choose.</p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {(templates.length ? templates : [
-                { id: 'motor', name: 'Motor / equipment offer', description: 'Techno-commercial letter with line items.' },
-                { id: 'chemical', name: 'Chemical / treatment proposal', description: 'Treatment proposal with dosing and price schedule.' },
-              ]).map((template) => (
+        <div className="space-y-3">
+          <p className="text-sm text-foreground">Select the offer template for this letter. The letterhead stays the same. The content changes with the template you choose.</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {templateChoices.map((template) => {
+              const selected = templateChosen && templateId === template.id;
+              return (
                 <button
                   key={template.id}
                   type="button"
-                  className="rounded-xl border border-indigo-200 bg-white p-4 text-left hover:border-indigo-400 hover:bg-indigo-50"
+                  disabled={sending}
+                  className={cn(
+                    'rounded-xl border p-4 text-left',
+                    selected
+                      ? 'border-indigo-500 bg-indigo-50'
+                      : 'border-indigo-200 bg-white hover:border-indigo-400 hover:bg-indigo-50',
+                  )}
                   onClick={() => switchTemplate(template.id)}
                 >
                   <p className="text-sm font-semibold text-indigo-900">{template.name}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{template.description || 'Use this offer format.'}</p>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
-        ) : loading || (!fields && !loadError) ? (
+        </div>
+
+        {!templateChosen ? null : loading || (!fields && !loadError) ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             Preparing offer draft…
@@ -254,20 +282,17 @@ export function SendOfferDialog({
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field id="offer-template" label="Offer template">
-                <SearchSelect
+                <select
                   id="offer-template"
-                  value={fields.template_id}
+                  value={fields.template_id || templateId}
                   onChange={(e) => switchTemplate(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-card px-2 text-sm"
-                  disabled={sending}
+                  className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+                  disabled={sending || loading}
                 >
-                  {(templates.length ? templates : [
-                    { id: 'motor', name: 'Motor / equipment offer' },
-                    { id: 'chemical', name: 'Chemical / treatment proposal' },
-                  ]).map((t) => (
+                  {templateChoices.map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
-                </SearchSelect>
+                </select>
               </Field>
               <Field id="offer-no" label="Offer / REF no.">
                 <Input id="offer-no" className={inputClass} value={fields.offer_no || ''} onChange={(e) => setF('offer_no', e.target.value)} disabled={sending} />

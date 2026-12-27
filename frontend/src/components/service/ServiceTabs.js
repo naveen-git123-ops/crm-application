@@ -277,14 +277,15 @@ function RepairJobCard({ ctx }) {
   const test = detail.data?.final_test || {};
   const assigned = Boolean(s.assigned_employee_id);
   const steps = [
-    { label: 'Assign technician', done: assigned },
-    { label: 'Inspect and diagnose', done: entries.some((entry) => entry.fault_identified) },
-    { label: 'Repair work', done: work.status === 'Completed' },
-    { label: 'Final test', done: test.outcome === 'Passed' },
-    { label: 'Resolve ticket', done: ['Completed', 'Closed'].includes(s.status) },
+    { label: 'Assigned engineer', done: assigned },
+    { label: 'Register product', done: Boolean(s.product_name) },
+    { label: 'Troubleshoot', done: entries.some((entry) => entry.fault_identified) && Boolean(work.repair_actions || work.troubleshooting_performed) },
+    { label: 'Testing / trial', done: test.outcome === 'Passed' },
+    { label: 'Generate service report', done: detail.report_status === 'Submitted' || ['Completed', 'Closed'].includes(s.status) },
+    { label: 'Token close', done: ['Completed', 'Closed'].includes(s.status) },
   ];
   return (
-    <SectionCard title="Repair job" description="After the technician is assigned, inspect, repair and test. Comments, files and customer notes stay on this ticket until it is resolved.">
+    <SectionCard title="Service job" description="After the engineer is assigned, register the product, record the problem and what we do, then test. Replace or add a component only when that is needed.">
       <ol className="mb-4 flex flex-wrap gap-1.5 text-xs font-medium">
         {steps.map((item, idx) => (
           <li key={item.label} className={cnStep(item.done, idx === steps.findIndex((step) => !step.done))}>
@@ -324,7 +325,7 @@ function SiteVisitCard({ ctx }) {
   const [ackUpload, setAckUpload] = useState(null);
   const [busy, setBusy] = useState(false);
   const [visitAnswer, setVisitAnswer] = useState(null);
-  const [ackForm, setAckForm] = useState({ acknowledged: false, name: s.contact_person || '', notes: '' });
+  const [ackForm, setAckForm] = useState({ acknowledged: false, name: s.contact_person || '', notes: '', site: s.site_address || '' });
   const ackFiles = (detail.attachments || []).filter((file) => file.category === SITE_VISIT_ACK_CATEGORY);
 
   useEffect(() => {
@@ -383,13 +384,14 @@ function SiteVisitCard({ ctx }) {
             <FieldGrid>
               <FormField field={{ key: 'draft-ack-name', label: 'Acknowledged by', type: 'text', required: true }} value={ackForm.name} onChange={(value) => setAckForm((prev) => ({ ...prev, name: value }))} />
               <FormField field={{ key: 'draft-ack-notes', label: 'Acknowledgement notes', type: 'textarea', required: true, wide: true }} value={ackForm.notes} onChange={(value) => setAckForm((prev) => ({ ...prev, notes: value }))} />
+              <FormField field={{ key: 'draft-ack-site', label: 'Site', type: 'text', required: true }} value={ackForm.site} onChange={(value) => setAckForm((prev) => ({ ...prev, site: value }))} />
             </FieldGrid>
             <input type="file" className="block w-full text-sm" onChange={(event) => setAckUpload(event.target.files?.[0] || null)} />
           </div>
         )}
         {canRecord && visitAnswer != null && (
           <div className="mt-3 flex justify-end">
-            <Button onClick={saveIntake} disabled={busy || (visitAnswer && (!ackForm.acknowledged || !ackForm.name.trim() || !ackForm.notes.trim() || !ackUpload))}>
+            <Button onClick={saveIntake} disabled={busy || (visitAnswer && (!ackForm.acknowledged || !ackForm.name.trim() || !ackForm.notes.trim() || !ackForm.site.trim() || !ackUpload))}>
               {busy ? 'Saving…' : 'Save site visit answer'}
             </Button>
           </div>
@@ -440,6 +442,7 @@ function SiteVisitCard({ ctx }) {
         {intake.site_visit_required && <ReadRow label="Acknowledged by">{ack.name}</ReadRow>}
         {intake.site_visit_required && <ReadRow label="Acknowledged">{ack.acknowledged ? 'Yes' : 'No'}</ReadRow>}
         {intake.site_visit_required && ack.notes && <div className="md:col-span-3"><ReadRow label="Acknowledgement notes">{ack.notes}</ReadRow></div>}
+        {intake.site_visit_required && ack.site && <ReadRow label="Site">{ack.site}</ReadRow>}
         {intake.site_visit_required && (
           <div className="md:col-span-3">
             <ReadRow label="Acknowledgement file">
@@ -992,13 +995,18 @@ export function OverviewTab({ ctx }) {
     return (
       <IntakeFlow
         ctx={ctx}
+        assignStep={detail.caps.coordinate && !['Closed', 'Cancelled'].includes(s.status) ? <AssignmentCard ctx={ctx} /> : (
+          <SectionCard title="Assigned engineer" description="A service coordinator assigns the engineer after the MOM notes.">
+            <p className="text-sm text-muted-foreground">Waiting for the assigned engineer.</p>
+          </SectionCard>
+        )}
         serviceStep={(
           <FieldDetailsCard
             ctx={ctx}
-            title={s.customer_type === 'New' ? 'Installation' : 'Repair or troubleshoot'}
+            title={s.customer_type === 'New' ? 'Installation' : 'Register product'}
             description={s.customer_type === 'New'
               ? 'New customer: choose Installation & Commissioning, then add the product. The installation steps follow.'
-              : 'Existing customer: choose Repair or Troubleshooting, then pick the lead and the product.'}
+              : 'Existing customer: choose Repair or Troubleshooting, then register the product.'}
             typeOptions={INTAKE_SERVICE_TYPES[s.customer_type] || INTAKE_SERVICE_TYPES.Existing}
             singleType
           />

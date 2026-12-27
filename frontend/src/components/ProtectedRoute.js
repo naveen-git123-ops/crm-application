@@ -22,7 +22,7 @@ export const RequireAuth = () => {
   return <Outlet />;
 };
 
-export const ProtectedRoute = ({ children, allowedRoles = [], requiredPermission = null }) => {
+export const ProtectedRoute = ({ children, allowedRoles = [], requiredPermission = null, allow = null }) => {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -35,6 +35,11 @@ export const ProtectedRoute = ({ children, allowedRoles = [], requiredPermission
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (typeof allow === 'function' && !allow(user)) {
+    const fallback = isAdminUser(user) ? '/dashboard' : '/leaves';
+    return <Navigate to={fallback} replace />;
   }
 
   // Check permission-based access (preferred, fully dynamic)

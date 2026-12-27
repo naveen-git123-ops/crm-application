@@ -47,6 +47,7 @@ export function Operations() {
   const [meta, setMeta] = useState({ operation_types: [] });
   const [employees, setEmployees] = useState([]);
   const [wonLeads, setWonLeads] = useState([]);
+  const [startingLeadId, setStartingLeadId] = useState('');
   const [customers, setCustomers] = useState([]);
   const [createMode, setCreateMode] = useState('scratch');
   const [loading, setLoading] = useState(true);
@@ -111,7 +112,9 @@ export function Operations() {
   }, [load]);
 
   useRegisterPageHeader({
-    subtitle: 'Active jobs, existing clients, and work created from won leads',
+    subtitle: wonLeads.length
+      ? `${wonLeads.length} won lead${wonLeads.length === 1 ? '' : 's'} waiting to start`
+      : 'Active jobs, existing clients, and work started from won leads',
     actions: (
       <Button size="sm" onClick={() => { setCreateMode('scratch'); setForm(blankForm); setCreateOpen(true); }}>
         <Plus className="h-4 w-4 mr-1" />
@@ -131,6 +134,20 @@ export function Operations() {
     setView(card.filter.view);
     setHealth(card.filter.health || '');
     setTab('control');
+  };
+
+  const startFromLead = async (leadId) => {
+    if (!leadId || startingLeadId) return;
+    setStartingLeadId(leadId);
+    try {
+      const { data } = await axios.post(`${API}/operations/from-lead/${leadId}`, {}, { headers: authHeader() });
+      toast.success(`${data.operation_code} started`);
+      navigate(`/operations/${data.id}`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not start the operation'));
+    } finally {
+      setStartingLeadId('');
+    }
   };
 
   const submitCreate = async () => {
@@ -228,6 +245,57 @@ export function Operations() {
           </button>
         ))}
       </div>
+
+      {tab !== 'my' && (
+        <Card className="p-4 space-y-3" data-testid="won-leads-queue">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Won leads waiting to start</h3>
+              <p className="text-sm text-muted-foreground">A lead appears here after the Won screen is saved. Start the operation to begin the work.</p>
+            </div>
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">{wonLeads.length}</span>
+          </div>
+          {wonLeads.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No won leads are waiting. Save the Won screen on a lead and it will show here.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="py-2 pr-3">Customer</th>
+                    <th className="py-2 pr-3">Requirement</th>
+                    <th className="py-2 pr-3">PO</th>
+                    <th className="py-2 pr-3">Value</th>
+                    <th className="py-2 pr-3">Salesperson</th>
+                    <th className="py-2 pr-3">Type</th>
+                    <th className="py-2">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {wonLeads.map((lead) => (
+                    <tr key={lead.id} className="border-b border-border">
+                      <td className="py-2 pr-3">
+                        <div className="font-medium text-foreground">{lead.company || lead.contact_name || 'Won lead'}</div>
+                        <div className="text-xs text-muted-foreground">{lead.contact_name || lead.phone || ''}</div>
+                      </td>
+                      <td className="py-2 pr-3 max-w-[16rem] truncate">{lead.brief_of_enquiry || lead.sub_category || lead.category || '—'}</td>
+                      <td className="py-2 pr-3">{lead.po_number || '—'}</td>
+                      <td className="py-2 pr-3">{formatMoney(lead.value)}</td>
+                      <td className="py-2 pr-3">{lead.assigned_to_name || '—'}</td>
+                      <td className="py-2 pr-3">{lead.suggested_type || '—'}</td>
+                      <td className="py-2">
+                        <Button size="sm" disabled={Boolean(startingLeadId)} onClick={() => startFromLead(lead.id)}>
+                          {startingLeadId === lead.id ? 'Starting…' : 'Start operation'}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       {tab === 'my' ? (
         <div className="grid gap-3 lg:grid-cols-2">
@@ -353,7 +421,7 @@ export function Operations() {
                     );
                   })}
                   {!loading && tableRows.length === 0 && (
-                    <tr><td colSpan={8} className="py-10 text-center text-muted-foreground">No operations in this view. Create one from a won lead.</td></tr>
+                    <tr><td colSpan={8} className="py-10 text-center text-muted-foreground">No operations in this view. Start one from a won lead above.</td></tr>
                   )}
                 </tbody>
               </table>

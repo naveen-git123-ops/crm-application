@@ -44,6 +44,7 @@ const PERMISSION_LABELS = {
   'service-maintenance-edit': 'Service & Maintenance: technician work on assigned requests',
   'service-maintenance-coordinate': 'Service & Maintenance: create, assign, vendor repair',
   'service-maintenance-manage': 'Service & Maintenance: close, amend, locked edits, settings',
+  'site-visit': 'Site Visit',
 };
 
 const PERMISSION_GROUPS = [
@@ -52,7 +53,7 @@ const PERMISSION_GROUPS = [
   { label: 'CGWA', keys: ['cgw-flow-metre'], hint: 'One checkbox unlocks Create CGWA, My Drafts, and View CGWA.' },
   { label: 'Employee', keys: ['attendance', 'monthly-report', 'leaves'] },
   { label: 'HR', keys: ['employees', 'holidays', 'idcards', 'documents'] },
-  { label: 'Operations', keys: ['operations', 'service-maintenance', 'service-maintenance-edit', 'service-maintenance-coordinate', 'service-maintenance-manage', 'expenses', 'stock-management', 'workspace'] },
+  { label: 'Operations', keys: ['operations', 'service-maintenance', 'service-maintenance-edit', 'service-maintenance-coordinate', 'service-maintenance-manage', 'site-visit', 'expenses', 'stock-management', 'workspace'] },
   { label: 'Admin', keys: ['roles'] },
 ];
 

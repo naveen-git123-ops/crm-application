@@ -103,7 +103,7 @@ ENUM_FIELDS: Dict[str, Dict[str, Iterable[str]]] = {
     'inspection': {'site_readiness': SITE_READINESS},
     'execution': {'status': INSTALL_STATUSES},
     'commissioning': {'status': COMMISSION_STATUSES},
-    'work': {'repair_status': WORK_STATUSES, 'next_step': NEXT_STEPS},
+    'work': {'repair_status': WORK_STATUSES, 'next_step': NEXT_STEPS, 'component_replaced': YES_NO},
     'final_test': {'outcome': TEST_OUTCOMES},
     'troubleshooting': {
         'problem_verified': YES_NO,
@@ -433,6 +433,8 @@ def validate_call_intake(payload: Dict[str, Any], *, require_visit: bool = True,
             errors.append('Enter the name of the person who acknowledged the site visit')
         if _blank(ack.get('notes')):
             errors.append('Acknowledgement notes are required')
+        if _blank(ack.get('site')):
+            errors.append('Enter the site where the acknowledgement was made')
     return errors
 
 
@@ -753,16 +755,24 @@ def uses_repair_track(service: Dict[str, Any], data: Optional[Dict[str, Any]]) -
     return not any(doc.get(key) for key in ('troubleshooting', 'work', 'final_test'))
 
 
-def repair_track_steps(service: Dict[str, Any], data: Optional[Dict[str, Any]]) -> List[Any]:
-    """(id, label, done) for each step of the repair track. In warranty: client, vendor claim, back from vendor.
-    Not in warranty: brought to our warehouse and repaired. Both end with the product going back to the client."""
-    doc = data if isinstance(data, dict) else {}
-    track = doc.get('repair_track') if isinstance(doc.get('repair_track'), dict) else {}
+def _repair_track_saved(track: Dict[str, Any], key: str) -> bool:
+    part = track.get(key)
+    return isinstance(part, dict) and bool(part.get('saved'))
 
-    def saved(key: str) -> bool:
-        part = track.get(key)
-        return isinstance(part, dict) and bool(part.get('saved'))
 
+def _legacy_repair_track(track: Dict[str, Any]) -> bool:
+    """Jobs that already started the earlier warranty-first track keep that order."""
+    if track.get('arrival_mode') in ('client', 'resoline'):
+        return False
+    return (
+        track.get('in_warranty') in (True, False)
+        or _repair_track_saved(track, 'collected')
+        or _repair_track_saved(track, 'sent')
+        or _repair_track_saved(track, 'repair')
+    )
+
+
+def _legacy_repair_track_steps(service: Dict[str, Any], track: Dict[str, Any]) -> List[Any]:
     warranty = track.get('in_warranty')
     steps: List[Any] = [
         ('assign', 'Assign technician', _has_technician(service)),
@@ -771,22 +781,73 @@ def repair_track_steps(service: Dict[str, Any], data: Optional[Dict[str, Any]]) 
     if warranty is True:
         claim = track.get('claim') if isinstance(track.get('claim'), dict) else {}
         steps += [
-            ('collected', 'Collected from client', saved('collected')),
-            ('sent', 'Sent to vendor', saved('sent')),
+            ('collected', 'Collected from client', _repair_track_saved(track, 'collected')),
+            ('sent', 'Sent to vendor', _repair_track_saved(track, 'sent')),
             ('claim', 'Warranty claim', claim.get('status') in CLAIM_DONE),
-            ('from_vendor', 'Received from vendor', saved('from_vendor')),
+            ('from_vendor', 'Received from vendor', _repair_track_saved(track, 'from_vendor')),
         ]
     elif warranty is False:
         steps += [
-            ('collected', 'Brought to warehouse', saved('collected')),
-            ('repair', 'Repair work', saved('repair')),
+            ('collected', 'Brought to warehouse', _repair_track_saved(track, 'collected')),
+            ('repair', 'Repair work', _repair_track_saved(track, 'repair')),
         ]
     else:
-        steps.append(('collected', 'Collected from client', saved('collected')))
+        steps.append(('collected', 'Collected from client', _repair_track_saved(track, 'collected')))
     steps += [
-        ('delivered', 'Returned to client', saved('delivered')),
+        ('delivered', 'Returned to client', _repair_track_saved(track, 'delivered')),
         ('resolve', 'Resolve ticket', service.get('status') in ('Completed', 'Closed')),
     ]
+    return steps
+
+
+def repair_track_steps(service: Dict[str, Any], data: Optional[Dict[str, Any]]) -> List[Any]:
+    """Repair steps from the service flow: arrival, office inspection, warranty, standby, vendor, return."""
+    doc = data if isinstance(data, dict) else {}
+    track = doc.get('repair_track') if isinstance(doc.get('repair_track'), dict) else {}
+    if _legacy_repair_track(track):
+        return _legacy_repair_track_steps(service, track)
+
+    arrival = track.get('arrival_mode')
+    warranty = track.get('in_warranty')
+    standby = track.get('standby_required')
+    steps: List[Any] = [
+        ('arrival', 'Collect from client or Resoline', arrival in ('client', 'resoline')),
+    ]
+    if arrival == 'resoline':
+        steps.append((
+            'assign',
+            'Assign technician and schedule',
+            _has_technician(service) and _repair_track_saved(track, 'schedule'),
+        ))
+    if arrival in ('client', 'resoline'):
+        steps.append((
+            'collection',
+            'Collection and received copy' if arrival == 'client' else 'Product reached office',
+            _repair_track_saved(track, 'collected'),
+        ))
+        steps.append(('office', 'Office inspection', _repair_track_saved(track, 'office')))
+    steps.append(('warranty', 'In warranty?', warranty in (True, False)))
+    if warranty is True:
+        standby_done = standby in (True, False) and (standby is False or _repair_track_saved(track, 'standby'))
+        steps.append(('standby', 'Stand by product', standby_done))
+        steps += [
+            ('sent', 'Sent to vendor', _repair_track_saved(track, 'sent')),
+            ('from_vendor', 'Received from vendor', _repair_track_saved(track, 'from_vendor')),
+        ]
+    elif warranty is False:
+        steps += [
+            ('sent', 'Sent to vendor', _repair_track_saved(track, 'sent')),
+            ('damage', 'Damage component details and price', _repair_track_saved(track, 'damage')),
+            ('expected', 'Expected date and time', _repair_track_saved(track, 'expected')),
+            ('quote', 'Generate service quote', _repair_track_saved(track, 'quote')),
+            ('quote_sent', 'Send quote to customer', _repair_track_saved(track, 'quote_sent')),
+            ('from_vendor', 'Received from vendor', _repair_track_saved(track, 'from_vendor')),
+        ]
+    if warranty in (True, False):
+        steps += [
+            ('delivered', 'Returned to client', _repair_track_saved(track, 'delivered')),
+            ('resolve', 'Token close', service.get('status') in ('Completed', 'Closed')),
+        ]
     return steps
 
 
@@ -897,8 +958,11 @@ def work_blockers(ctx: Dict[str, Any]) -> List[str]:
         if work.get('repair_status') == 'Incomplete':
             reason = _text(work, 'incomplete_reason') or _text(work, 'next_step') or 'no reason recorded'
             out.append(f'Repair is marked incomplete ({reason})')
-        elif not (_text(work, 'repair_actions') or _text(work, 'troubleshooting_performed')):
+        if not (_text(work, 'repair_actions') or _text(work, 'troubleshooting_performed')):
             out.append('Record the work performed')
+        replaced = str(work.get('component_replaced') or '').strip().lower()
+        if replaced in ('yes', 'true', '1') and not _text(work, 'component_details'):
+            out.append('Enter the replaced or added component details')
         if not _text(work, 'start_at') or not _text(work, 'end_at'):
             out.append('Record the work start and end date/time')
         final = data.get('final_test') or {}

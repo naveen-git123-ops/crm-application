@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { userHasPermission } from '@/lib/permissions';
+import { userCanAccessSiteVisits, userHasPermission } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { 
   LayoutDashboard, 
@@ -194,6 +194,7 @@ export const Layout = () => {
     if (Array.isArray(item.allowedRoles) && item.allowedRoles.length > 0) {
       return item.allowedRoles.includes(user?.role);
     }
+    if (item.siteVisitAccess) return userCanAccessSiteVisits(user);
     if (!item.permission) return true;
     return userHasPermission(user, item.permission);
   };
@@ -253,6 +254,7 @@ export const Layout = () => {
       items: [
         { icon: ClipboardList, label: 'Operations', path: '/operations', permission: 'operations' },
         { icon: Wrench, label: 'Service & Maintenance', path: '/service-maintenance', permission: 'service-maintenance' },
+        { icon: MapPin, label: 'Site Visit', path: '/site-visits', siteVisitAccess: true },
         { icon: Receipt, label: 'Expenses', path: '/expenses', permission: 'expenses' },
         { icon: Package, label: 'Stock Management', path: '/stock-management', permission: 'stock-management' },
         { icon: Briefcase, label: 'Workspace', path: '/workspace', permission: 'workspace' },
