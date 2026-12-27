@@ -1350,6 +1350,7 @@ function normalizeOfferRevisions(stored) {
     const existingNo = String(r.offer_no || '').trim();
     return {
       ...r,
+      id: r.id || existingNo || `or-legacy-${idx}`,
       revision_index: idx,
       lead_offer_base: rowBase,
       offer_no: existingNo || formatOfferRevisionNumber(rowBase, idx),

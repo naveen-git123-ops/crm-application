@@ -4010,6 +4010,23 @@ function ModuleOfferFollowUp({
   const [offerRevisionProofUploadingId, setOfferRevisionProofUploadingId] = React.useState(null);
   const [sendOfferRevisionId, setSendOfferRevisionId] = React.useState(null);
   const [sendOfferMode, setSendOfferMode] = React.useState('edit');
+  const offerEditorRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (sendOfferRevisionId && offerEditorRef.current) {
+      offerEditorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [sendOfferRevisionId]);
+
+  const openOfferDialog = (rev, mode) => {
+    const revisionKey = rev?.id || rev?.offer_no;
+    if (!revisionKey) {
+      toast.error('Record the offer first, then edit the template');
+      return;
+    }
+    setSendOfferMode(mode);
+    setSendOfferRevisionId(String(revisionKey));
+  };
   const [followUpUploadingIdx, setFollowUpUploadingIdx] = React.useState(null);
   const [followUpDraft, setFollowUpDraft] = React.useState(() => ({
     date: new Date().toISOString().slice(0, 10),
@@ -4556,10 +4573,7 @@ function ModuleOfferFollowUp({
                       variant="outline"
                       className="h-8 text-xs"
                       disabled={parentSaving}
-                      onClick={() => {
-                        setSendOfferMode('edit');
-                        setSendOfferRevisionId(rev.id);
-                      }}
+                      onClick={() => openOfferDialog(rev, 'edit')}
                     >
                       Edit template
                     </Button>
@@ -4570,10 +4584,7 @@ function ModuleOfferFollowUp({
                     variant="outline"
                     className="h-8 text-xs border-indigo-200 text-indigo-800 hover:bg-indigo-50"
                     disabled={parentSaving}
-                    onClick={() => {
-                      setSendOfferMode('send');
-                      setSendOfferRevisionId(rev.id);
-                    }}
+                    onClick={() => openOfferDialog(rev, 'send')}
                   >
                     <Send className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                     Send this offer
@@ -4806,7 +4817,7 @@ function ModuleOfferFollowUp({
             ) : (
               <>
                 <p className="text-sm text-muted-foreground">
-                  Edit the template for {revisions[revisions.length - 1]?.offer_no || 'the latest offer'}, save it, and send the same offer as it is.
+                  Select the offer template for {revisions[revisions.length - 1]?.offer_no || 'the latest offer'}. The letterhead stays the same, and the content follows the template you choose.
                   {revisionAttachments(revisions[revisions.length - 1]).length
                     ? ' An attached offer file can also be sent unchanged.'
                     : ''}
@@ -4818,10 +4829,7 @@ function ModuleOfferFollowUp({
                       size="sm"
                       variant="outline"
                       disabled={parentSaving}
-                      onClick={() => {
-                        setSendOfferMode('edit');
-                        setSendOfferRevisionId(revisions[revisions.length - 1].id);
-                      }}
+                      onClick={() => openOfferDialog(revisions[revisions.length - 1], 'edit')}
                     >
                       Edit offer template
                     </Button>
@@ -4831,15 +4839,32 @@ function ModuleOfferFollowUp({
                     size="sm"
                     className="bg-indigo-600 hover:bg-indigo-700 text-white"
                     disabled={parentSaving}
-                    onClick={() => {
-                      setSendOfferMode('send');
-                      setSendOfferRevisionId(revisions[revisions.length - 1].id);
-                    }}
+                    onClick={() => openOfferDialog(revisions[revisions.length - 1], 'send')}
                   >
                     <Send className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                     Send this offer
                   </Button>
                 </div>
+                {sendOfferRevisionId ? (
+                  <div ref={offerEditorRef}>
+                  <SendOfferDialog
+                    inline
+                    open
+                    onOpenChange={(next) => { if (!next) setSendOfferRevisionId(null); }}
+                    leadId={lead?.id}
+                    revisionId={sendOfferRevisionId}
+                    apiBase={apiBase}
+                    authHeader={authHeader}
+                    mode={sendOfferMode}
+                    onSent={(data) => {
+                      if (Array.isArray(data?.offer_revisions)) {
+                        const nextPayload = { ...payload, offer_revisions: data.offer_revisions };
+                        setPayload(nextPayload);
+                      }
+                    }}
+                  />
+                  </div>
+                ) : null}
               </>
             )}
           </div>
@@ -5151,21 +5176,6 @@ function ModuleClosedLost({ payload, setPayload, canEdit }) {
         </div>
       </div>
 
-      <SendOfferDialog
-        open={Boolean(sendOfferRevisionId)}
-        onOpenChange={(next) => { if (!next) setSendOfferRevisionId(null); }}
-        leadId={lead?.id}
-        revisionId={sendOfferRevisionId}
-        apiBase={apiBase}
-        authHeader={authHeader}
-        mode={sendOfferMode}
-        onSent={(data) => {
-          if (Array.isArray(data?.offer_revisions)) {
-            const nextPayload = { ...payload, offer_revisions: data.offer_revisions };
-            setPayload(nextPayload);
-          }
-        }}
-      />
     </section>
   );
 }

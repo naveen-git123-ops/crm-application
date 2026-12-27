@@ -13844,6 +13844,14 @@ def update_lead_workflow(
     _validate_lead_workflow_transition(lead, old_stage, new_stage, workflow_payload)
     lead.workflow_stage = new_stage
     workflow_payload = _ensure_site_visit_task_for_lead(db, lead, workflow_payload, current_user)
+    from site_visits import sync_lead_site_visits
+    sync_lead_site_visits(
+        db,
+        lead,
+        workflow_payload,
+        CustomerModel=CustomerModel,
+        assigned_by_name=current_user.name or '',
+    )
     lead.workflow_payload = _serialize_workflow_payload(workflow_payload)
     if new_stage == 'closed_won':
         lead.status = 'Won'
@@ -16155,6 +16163,9 @@ from service_routes import mount_service_routes  # noqa: E402
 service_maintenance.setup(Base)  # svc_* tables are created by create_all below
 import outstanding  # noqa: E402
 outstanding.setup(Base)  # outstanding_* tables are created by create_all below
+import site_visits  # noqa: E402
+from site_visits import mount_site_visit_routes  # noqa: E402
+site_visits.setup(Base)  # site_visits table is created by create_all below
 
 
 def create_task_for_service_assignment(db: Session, svc, actor) -> Optional[TaskModel]:
@@ -16225,8 +16236,17 @@ def create_task_for_service_assignment(db: Session, svc, actor) -> Optional[Task
     return task
 
 
+def sync_site_visit_for_service_assignment(db: Session, svc, actor) -> None:
+    """Put the assigned technician's visit on the Site Visit screen."""
+    from site_visits import sync_service_site_visit
+    sync_service_site_visit(db, svc, getattr(actor, 'name', None) or '')
+    db.commit()
+
+
 service_maintenance.ASSIGNMENT_HOOKS.append(create_task_for_service_assignment)
+service_maintenance.ASSIGNMENT_HOOKS.append(sync_site_visit_for_service_assignment)
 mount_service_routes(api_router)
+mount_site_visit_routes(api_router)
 outstanding.mount_outstanding_routes(api_router)
 try:
     Base.metadata.create_all(bind=engine)

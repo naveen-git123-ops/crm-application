@@ -507,6 +507,12 @@ def mount_service_routes(api_router) -> None:
         reason = reason_of(body)
         with _guarded(ctx.db):
             sm.update_service(ctx.db, svc, {k: v for k, v in body.items() if k != 'reason'}, ctx.actor, ctx.caps, reason)
+        try:
+            from site_visits import sync_service_site_visit
+            sync_service_site_visit(ctx.db, svc, ctx.actor.name or '')
+            ctx.db.commit()
+        except Exception:
+            ctx.db.rollback()
         return build_detail(ctx, svc)
 
     @api_router.post('/service-requests/{service_id}/assign')
@@ -528,6 +534,12 @@ def mount_service_routes(api_router) -> None:
         need(ctx, 'coordinate', 'Only a service coordinator can update the call details')
         with _guarded(ctx.db):
             sm.update_intake(ctx.db, svc, body, ctx.actor, ctx.caps)
+        try:
+            from site_visits import sync_service_site_visit
+            sync_service_site_visit(ctx.db, svc, ctx.actor.name or '')
+            ctx.db.commit()
+        except Exception:
+            ctx.db.rollback()
         return build_detail(ctx, svc)
 
     @api_router.post('/service-requests/{service_id}/submit')
@@ -544,6 +556,12 @@ def mount_service_routes(api_router) -> None:
         need(ctx, 'coordinate', 'Only a service coordinator can record the site visit')
         with _guarded(ctx.db):
             sm.complete_site_visit(ctx.db, svc, body, ctx.actor, ctx.caps)
+        try:
+            from site_visits import sync_service_site_visit
+            sync_service_site_visit(ctx.db, svc, ctx.actor.name or '')
+            ctx.db.commit()
+        except Exception:
+            ctx.db.rollback()
         return build_detail(ctx, svc)
 
     @api_router.post('/service-requests/{service_id}/mom')

@@ -42,6 +42,7 @@ export function SendOfferDialog({
   authHeader,
   onSent,
   mode = 'edit',
+  inline = false,
 }) {
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -57,6 +58,7 @@ export function SendOfferDialog({
   const [attachments, setAttachments] = useState([]);
   const [saved, setSaved] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [templateChosen, setTemplateChosen] = useState(false);
 
   const inputClass = 'h-9 text-sm';
   const textareaClass =
@@ -92,6 +94,9 @@ export function SendOfferDialog({
 
   useEffect(() => {
     if (!open) return undefined;
+    setFields(null);
+    setLoadError('');
+    setTemplateChosen(false);
     let active = true;
     (async () => {
       try {
@@ -102,12 +107,11 @@ export function SendOfferDialog({
       } catch {
         if (active) {
           setTemplates([
-            { id: 'motor', name: 'Motor / equipment offer' },
-            { id: 'chemical', name: 'Chemical / treatment proposal' },
+            { id: 'motor', name: 'Motor / equipment offer', description: 'Techno-commercial letter with line items.' },
+            { id: 'chemical', name: 'Chemical / treatment proposal', description: 'Treatment proposal with dosing and price schedule.' },
           ]);
         }
       }
-      if (active) await loadDraft(null);
     })();
     return () => {
       active = false;
@@ -125,6 +129,7 @@ export function SendOfferDialog({
 
   const switchTemplate = async (tid) => {
     setTemplateId(tid);
+    setTemplateChosen(true);
     await loadDraft(tid);
   };
 
@@ -204,14 +209,36 @@ export function SendOfferDialog({
     }
   };
 
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (!sending) onOpenChange?.(next); }}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto" hideClose={sending}>
-        <DialogHeader>
-          <DialogTitle>{mode === 'send' ? 'Send this offer' : 'Edit offer template'}</DialogTitle>
-        </DialogHeader>
+  const editor = (
+    <>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-lg font-semibold text-foreground">{mode === 'send' ? 'Send this offer' : 'Edit offer template'}</h2>
+          <Button type="button" variant="ghost" size="sm" disabled={sending} onClick={() => onOpenChange?.(false)}>
+            Close
+          </Button>
+        </div>
 
-        {loading || (!fields && !loadError) ? (
+        {!templateChosen ? (
+          <div className="space-y-3">
+            <p className="text-sm text-foreground">Select the offer template for this letter. The letterhead stays the same. The content changes with the template you choose.</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {(templates.length ? templates : [
+                { id: 'motor', name: 'Motor / equipment offer', description: 'Techno-commercial letter with line items.' },
+                { id: 'chemical', name: 'Chemical / treatment proposal', description: 'Treatment proposal with dosing and price schedule.' },
+              ]).map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  className="rounded-xl border border-indigo-200 bg-white p-4 text-left hover:border-indigo-400 hover:bg-indigo-50"
+                  onClick={() => switchTemplate(template.id)}
+                >
+                  <p className="text-sm font-semibold text-indigo-900">{template.name}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{template.description || 'Use this offer format.'}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : loading || (!fields && !loadError) ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             Preparing offer draft…
@@ -552,6 +579,23 @@ export function SendOfferDialog({
             </div>
           </div>
         )}
+    </>
+  );
+
+  if (!open) return null;
+
+  if (inline) {
+    return (
+      <div className="rounded-xl border border-indigo-200 bg-card p-4 space-y-4">
+        {editor}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!sending) onOpenChange?.(next); }}>
+      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto" hideClose={sending}>
+        {editor}
       </DialogContent>
     </Dialog>
   );

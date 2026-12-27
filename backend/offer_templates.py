@@ -23,7 +23,6 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    HRFlowable,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -31,6 +30,10 @@ from reportlab.platypus import (
     TableStyle,
 )
 from sqlalchemy.orm import Session
+
+LETTERHEAD_DIR = Path(__file__).resolve().parent / 'letterhead'
+LETTERHEAD_HEADER = LETTERHEAD_DIR / 'header.jpeg'
+LETTERHEAD_FOOTER = LETTERHEAD_DIR / 'footer.jpeg'
 
 PERMISSION = 'leads'
 
@@ -194,19 +197,51 @@ def _styles():
     return styles
 
 
-def _header_block(styles, long_address: bool = False):
-    addr = COMPANY['address_long'] if long_address else COMPANY['address_short']
-    return [
-        Paragraph(f"<b>{_esc(COMPANY['name'])}</b>", styles['title']),
-        Paragraph(_esc(COMPANY['tagline']), styles['center_small']),
-        Paragraph(_esc(addr), styles['center_small']),
-        Paragraph(
-            f"{_esc(COMPANY['email'])} &nbsp;&nbsp;|&nbsp;&nbsp; {_esc(COMPANY['phone'])}",
-            styles['center_small'],
-        ),
-        Spacer(1, 4),
-        HRFlowable(width='100%', thickness=1, color=colors.HexColor('#1e3a5f'), spaceAfter=10),
-    ]
+def _image_height(path: Path, width: float, fallback_ratio: float) -> float:
+    try:
+        from reportlab.lib.utils import ImageReader
+        img_w, img_h = ImageReader(str(path)).getSize()
+        if img_w:
+            return width * (img_h / float(img_w))
+    except Exception:
+        pass
+    return width * fallback_ratio
+
+
+def _draw_letterhead(canvas, _doc):
+    """Official Resoline letterhead: header and footer images on every page."""
+    canvas.saveState()
+    page_w, page_h = A4
+    if LETTERHEAD_HEADER.exists():
+        header_h = _image_height(LETTERHEAD_HEADER, page_w, 244 / 1688)
+        canvas.drawImage(
+            str(LETTERHEAD_HEADER), 0, page_h - header_h,
+            width=page_w, height=header_h, preserveAspectRatio=True, mask='auto',
+        )
+    if LETTERHEAD_FOOTER.exists():
+        footer_h = _image_height(LETTERHEAD_FOOTER, page_w, 220 / 1699)
+        canvas.drawImage(
+            str(LETTERHEAD_FOOTER), 0, 0,
+            width=page_w, height=footer_h, preserveAspectRatio=True, mask='auto',
+        )
+    canvas.restoreState()
+
+
+def _letterhead_doc(buf) -> SimpleDocTemplate:
+    return SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=16 * mm,
+        rightMargin=16 * mm,
+        topMargin=38 * mm,
+        bottomMargin=34 * mm,
+    )
+
+
+def _build_letterhead_pdf(buf, story) -> bytes:
+    doc = _letterhead_doc(buf)
+    doc.build(story, onFirstPage=_draw_letterhead, onLaterPages=_draw_letterhead)
+    return buf.getvalue()
 
 
 def _commercial_block(fields: OfferLetterFields, styles, include_packing: bool = True):
@@ -280,12 +315,7 @@ def _signoff(fields: OfferLetterFields, styles):
 def build_motor_pdf(fields: OfferLetterFields) -> bytes:
     styles = _styles()
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf, pagesize=A4,
-        leftMargin=18 * mm, rightMargin=18 * mm, topMargin=14 * mm, bottomMargin=14 * mm,
-    )
     story = []
-    story.extend(_header_block(styles, long_address=False))
 
     meta = Table(
         [[
@@ -357,22 +387,16 @@ def build_motor_pdf(fields: OfferLetterFields) -> bytes:
     story.append(Spacer(1, 8))
     story.extend(_bank_block(styles))
     story.extend(_signoff(fields, styles))
-    doc.build(story)
-    return buf.getvalue()
+    return _build_letterhead_pdf(buf, story)
 
 
 def build_chemical_pdf(fields: OfferLetterFields) -> bytes:
     styles = _styles()
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf, pagesize=A4,
-        leftMargin=16 * mm, rightMargin=16 * mm, topMargin=12 * mm, bottomMargin=12 * mm,
-    )
     story = []
 
     # Cover
-    story.extend(_header_block(styles, long_address=True))
-    story.append(Spacer(1, 18))
+    story.append(Spacer(1, 8))
     story.append(Paragraph(_esc(fields.proposal_title or 'TECHNO & COMMERCIAL PROPOSAL'), styles['title']))
     story.append(Spacer(1, 20))
     story.append(Paragraph('SUBMITTED TO', styles['center_small']))
@@ -560,8 +584,7 @@ def build_chemical_pdf(fields: OfferLetterFields) -> bytes:
     story.extend(_commercial_block(fields, styles, include_packing=False))
     story.extend(_signoff(fields, styles))
 
-    doc.build(story)
-    return buf.getvalue()
+    return _build_letterhead_pdf(buf, story)
 
 
 def build_offer_pdf(fields: OfferLetterFields) -> bytes:
@@ -576,6 +599,13 @@ def build_offer_pdf(fields: OfferLetterFields) -> bytes:
 def _safe_filename(offer_no: str, template_id: str) -> str:
     base = re.sub(r'[^A-Za-z0-9._-]+', '-', (offer_no or template_id or 'offer').strip())[:80] or 'offer'
     return f'{base}.pdf'
+
+
+def _revision_matches(revision: dict, revision_id: str) -> bool:
+    key = str(revision_id or '')
+    if not key or not isinstance(revision, dict):
+        return False
+    return str(revision.get('id') or '') == key or str(revision.get('offer_no') or '') == key
 
 
 def _saved_offer_letter(revision: dict) -> Optional[dict]:
@@ -814,7 +844,7 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
             raise HTTPException(status_code=400, detail='Unknown template')
         payload = _parse_workflow_payload_raw(lead.workflow_payload) or {}
         revisions = payload.get('offer_revisions') if isinstance(payload.get('offer_revisions'), list) else []
-        revision = next((r for r in revisions if isinstance(r, dict) and str(r.get('id')) == str(body.revision_id)), None)
+        revision = next((r for r in revisions if _revision_matches(r, body.revision_id)), None)
         if not revision:
             raise HTTPException(status_code=404, detail='Offer revision not found — record the offer in the log first')
         customer = None
@@ -880,7 +910,7 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
             raise HTTPException(status_code=400, detail='Unknown template')
         payload = _parse_workflow_payload_raw(lead.workflow_payload) or {}
         revisions = payload.get('offer_revisions') if isinstance(payload.get('offer_revisions'), list) else []
-        rev_idx = next((i for i, r in enumerate(revisions) if isinstance(r, dict) and str(r.get('id')) == str(body.revision_id)), -1)
+        rev_idx = next((i for i, r in enumerate(revisions) if _revision_matches(r, body.revision_id)), -1)
         if rev_idx < 0:
             raise HTTPException(status_code=404, detail='Offer revision not found — record the offer in the log first')
         rev = dict(revisions[rev_idx])
@@ -943,7 +973,7 @@ def mount_offer_letter_routes(api_router: APIRouter) -> None:
 
         payload = _parse_workflow_payload_raw(lead.workflow_payload) or {}
         revisions = payload.get('offer_revisions') if isinstance(payload.get('offer_revisions'), list) else []
-        rev_idx = next((i for i, r in enumerate(revisions) if isinstance(r, dict) and str(r.get('id')) == str(body.revision_id)), -1)
+        rev_idx = next((i for i, r in enumerate(revisions) if _revision_matches(r, body.revision_id)), -1)
         if rev_idx < 0:
             raise HTTPException(status_code=404, detail='Offer revision not found — record the offer in the log first')
 
