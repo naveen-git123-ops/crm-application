@@ -16643,6 +16643,245 @@ from site_visits import mount_site_visit_routes  # noqa: E402
 site_visits.setup(Base)  # site_visits table is created by create_all below
 
 
+def _dash_validity_counts(values, today: date) -> Dict[str, int]:
+    expired = soon_30 = soon_90 = 0
+    for value in values:
+        parsed = parse_cgw_renewal_date(value)
+        if not parsed:
+            continue
+        if parsed < today:
+            expired += 1
+        else:
+            if parsed <= today + timedelta(days=30):
+                soon_30 += 1
+            if parsed <= today + timedelta(days=90):
+                soon_90 += 1
+    return {
+        'expired': expired,
+        'expiring_30': soon_30,
+        'expiring_90': soon_90,
+        'expired_or_expiring_90': expired + soon_90,
+    }
+
+
+def _dash_people(counter: Dict[str, int]) -> List[Dict[str, Any]]:
+    rows = [{'name': name, 'count': count} for name, count in counter.items()]
+    rows.sort(key=lambda row: (-row['count'], row['name'].lower()))
+    return rows
+
+
+def _admin_cgwa_overview(db: Session) -> Dict[str, Any]:
+    today = attendance_local_now().date()
+    noc_values = []
+    telem_values = []
+    calib_values = []
+    total = 0
+    drafts = 0
+    for item in db.query(CGWFlowMetreModel).all():
+        if _is_cgw_draft_record(item):
+            drafts += 1
+            continue
+        total += 1
+        snap = _cgw_effective_noc_snapshot(item)
+        noc_values.append(snap.get('valid_upto') if snap.get('valid_upto') != '—' else item.noc_valid_upto)
+        telem_values.append(item.telemetry_valid_to)
+        calib_values.append(item.calibration_valid_to)
+    return {
+        'total': total,
+        'drafts': drafts,
+        'noc': _dash_validity_counts(noc_values, today),
+        'telemetry': _dash_validity_counts(telem_values, today),
+        'calibration': _dash_validity_counts(calib_values, today),
+    }
+
+
+def _admin_lead_overview(db: Session) -> Dict[str, Any]:
+    leads = db.query(LeadModel).all()
+    by_status: Dict[str, int] = {}
+    pending_by: Dict[str, int] = {}
+    pending = 0
+    for lead in leads:
+        status = lead.status or 'New'
+        by_status[status] = by_status.get(status, 0) + 1
+        if status not in ('Won', 'Lost'):
+            pending += 1
+            owner = (lead.assigned_to_name or '').strip() or 'Unassigned'
+            pending_by[owner] = pending_by.get(owner, 0) + 1
+    waiting_operations = 0
+    try:
+        import operations as operations_mod
+        used = {
+            row.lead_id
+            for row in db.query(operations_mod.OperationModel.lead_id).filter(operations_mod.OperationModel.lead_id.isnot(None)).all()
+        }
+        for lead in leads:
+            if lead.status == 'Won' and lead.id not in used and operations_mod.lead_ready_for_operation(lead):
+                waiting_operations += 1
+    except Exception:
+        waiting_operations = 0
+    return {
+        'total': len(leads),
+        'pending': pending,
+        'won': by_status.get('Won', 0),
+        'lost': by_status.get('Lost', 0),
+        'waiting_operations': waiting_operations,
+        'by_status': by_status,
+        'pending_with': _dash_people(pending_by),
+    }
+
+
+def _admin_site_visit_overview(db: Session) -> Dict[str, Any]:
+    rows = db.query(site_visits.SiteVisitModel).all()
+    today = attendance_local_date_str()
+    counts = {status: 0 for status in site_visits.STATUSES}
+    today_count = 0
+    pending_with: Dict[str, int] = {}
+    for row in rows:
+        status = row.status or 'scheduled'
+        if status in counts:
+            counts[status] += 1
+        if row.visit_date == today and status != 'cancelled':
+            today_count += 1
+        if status in ('scheduled', 'in_progress'):
+            who = (row.technician_name or '').strip() or 'Unassigned'
+            pending_with[who] = pending_with.get(who, 0) + 1
+    return {
+        'total': len(rows),
+        'today': today_count,
+        'scheduled': counts.get('scheduled', 0),
+        'pending': counts.get('in_progress', 0),
+        'done': counts.get('done', 0),
+        'cancelled': counts.get('cancelled', 0),
+        'pending_with': _dash_people(pending_with),
+    }
+
+
+def _admin_outstanding_overview(db: Session) -> Dict[str, Any]:
+    today = attendance_local_now().date()
+    bills = db.query(outstanding.OutstandingBillModel).all()
+    open_bills = [bill for bill in bills if (bill.status or 'Open') != 'Cleared']
+    pending_amount = sum(float(bill.pending_amount or 0) for bill in open_bills)
+    over_90 = 0
+    over_90_amount = 0.0
+    unmapped = 0
+    parties = set()
+    for bill in open_bills:
+        parties.add((bill.party_name or '').strip().lower())
+        if not bill.customer_id:
+            unmapped += 1
+        parsed = parse_cgw_renewal_date(bill.bill_date)
+        if parsed and (today - parsed).days > 90:
+            over_90 += 1
+            over_90_amount += float(bill.pending_amount or 0)
+    return {
+        'total_bills': len(bills),
+        'open': len(open_bills),
+        'cleared': len(bills) - len(open_bills),
+        'parties': len([name for name in parties if name]),
+        'pending_amount': round(pending_amount, 2),
+        'over_90': over_90,
+        'over_90_amount': round(over_90_amount, 2),
+        'unmapped': unmapped,
+    }
+
+
+def _admin_attendance_overview(db: Session) -> Dict[str, Any]:
+    today = attendance_local_date_str()
+    employees = db.query(EmployeeModel).filter(
+        (EmployeeModel.status == 'Active') | (EmployeeModel.status.is_(None))
+    ).all()
+    records = {
+        row.employee_id: row
+        for row in db.query(AttendanceModel).filter(AttendanceModel.date == today).all()
+    }
+    present = late = half_day = on_tour = leave = pending_approval = absent = 0
+    for emp in employees:
+        record = records.get(emp.employee_id)
+        if record is None:
+            absent += 1
+            continue
+        if getattr(record, 'is_tour', 0) == 1 and getattr(record, 'tour_approval_status', None) == 'approved':
+            on_tour += 1
+            continue
+        status = record.status or 'Absent'
+        if status == 'Present':
+            present += 1
+        elif status == 'Late':
+            late += 1
+        elif status == 'Half Day':
+            half_day += 1
+        elif status == 'Leave':
+            leave += 1
+        elif status == 'Pending Approval':
+            pending_approval += 1
+        else:
+            absent += 1
+    return {
+        'date': today,
+        'employees': len(employees),
+        'present': present,
+        'absent': absent,
+        'late': late,
+        'on_tour': on_tour,
+        'half_day': half_day,
+        'leave': leave,
+        'pending_approval': pending_approval,
+    }
+
+
+def _admin_service_overview(db: Session) -> Dict[str, Any]:
+    import service_rules
+    rows = db.query(service_maintenance.ServiceRequestModel).all()
+    by_status: Dict[str, int] = {}
+    pending_by_status: Dict[str, int] = {}
+    pending_with: Dict[str, int] = {}
+    pending = 0
+    closed_like = set(service_rules.LOCKED_STATUSES) | {'Draft'}
+    for row in rows:
+        status = row.status or 'New'
+        by_status[status] = by_status.get(status, 0) + 1
+        if status in closed_like:
+            continue
+        pending += 1
+        pending_by_status[status] = pending_by_status.get(status, 0) + 1
+        who = (row.assigned_name or row.engineer_name or '').strip() or 'Unassigned'
+        pending_with[who] = pending_with.get(who, 0) + 1
+    return {
+        'total': len(rows),
+        'pending': pending,
+        'completed': by_status.get('Completed', 0) + by_status.get('Closed', 0),
+        'by_status': by_status,
+        'pending_by_status': pending_by_status,
+        'pending_with': _dash_people(pending_with),
+    }
+
+
+@api_router.get('/dashboard/admin-overview')
+def get_admin_dashboard_overview(
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Screen counts for the admin dashboard. Numbers only, grouped by screen."""
+    if not is_admin_user(current_user):
+        raise HTTPException(status_code=403, detail='Admin only')
+    overview: Dict[str, Any] = {}
+    for key, loader in (
+        ('cgwa', _admin_cgwa_overview),
+        ('leads', _admin_lead_overview),
+        ('site_visits', _admin_site_visit_overview),
+        ('outstanding', _admin_outstanding_overview),
+        ('attendance', _admin_attendance_overview),
+        ('service', _admin_service_overview),
+    ):
+        try:
+            overview[key] = loader(db)
+        except Exception as exc:
+            logging.exception('Admin dashboard %s failed: %s', key, exc)
+            db.rollback()
+            overview[key] = {'error': 'Could not load this screen'}
+    return overview
+
+
 def create_task_for_service_assignment(db: Session, svc, actor) -> Optional[TaskModel]:
     """Give the assigned technician a task for the ticket and tell them on Telegram.
 

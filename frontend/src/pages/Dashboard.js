@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useAuth } from '@/contexts/AuthContext';
-import { Target, CheckCircle, XCircle, Clock, DollarSign, AlertCircle, Briefcase, CheckSquare, CalendarCheck, ArrowRight, Users } from 'lucide-react';
+import { Target, CheckCircle, XCircle, Clock, DollarSign, AlertCircle, Briefcase, CheckSquare, CalendarCheck, ArrowRight, Users, Droplets, MapPin, Wallet, Wrench } from 'lucide-react';
+import { isAdminUser } from '@/lib/permissions';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -48,6 +49,61 @@ const AVATAR_GRADIENTS = [
   'from-rose-500 to-pink-500',
 ];
 
+function money(value) {
+  return `₹${Number(value || 0).toLocaleString('en-IN')}`;
+}
+
+function CountTile({ label, value, hint }) {
+  return (
+    <div className="rounded-xl border border-border bg-muted/40 px-3.5 py-3">
+      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-extrabold tabular-nums tracking-tight text-foreground">{value ?? 0}</p>
+      {hint ? <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+function PeopleCounts({ title, rows }) {
+  if (!rows?.length) {
+    return <p className="mt-3 text-sm text-muted-foreground">No pending items with anyone.</p>;
+  }
+  return (
+    <div className="mt-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</p>
+      <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {rows.map((row) => (
+          <li key={row.name} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
+            <span className="truncate font-medium text-foreground">{row.name}</span>
+            <span className="ml-3 font-bold tabular-nums text-foreground">{row.count}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ScreenSection({ icon: Icon, title, description, onOpen, children }) {
+  return (
+    <Surface>
+      <SectionHeader
+        title={title}
+        description={description}
+        actions={(
+          <Button type="button" variant="outline" className="h-9" onClick={onOpen}>
+            Open
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        )}
+      />
+      <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">
+        {Icon ? <Icon className="h-4 w-4 text-primary" aria-hidden="true" /> : null}
+        Counts
+      </div>
+      {children}
+    </Surface>
+  );
+}
+
 function ChartTooltip({ active, payload, label, unit = 'Leads' }) {
   if (!active || !payload?.length) return null;
   return (
@@ -67,25 +123,34 @@ export const Dashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [leadReport, setLeadReport] = useState(null);
+  const [adminOverview, setAdminOverview] = useState(null);
   const [expiringSubscriptions, setExpiringSubscriptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pendingTasks, setPendingTasks] = useState([]);
   const [showTaskNotification, setShowTaskNotification] = useState(false);
 
   const canSeeLeads = ['Admin', 'HR', 'Manager'].includes(user?.role);
+  const isAdmin = isAdminUser(user);
 
   useEffect(() => {
+    const jobs = [];
     if (canSeeLeads) {
-      fetchLeadReport();
-      fetchExpiringSubscriptions();
-    } else {
-      setLoading(false);
+      jobs.push(fetchLeadReport());
+      jobs.push(fetchExpiringSubscriptions());
     }
+    if (isAdmin) {
+      jobs.push(fetchAdminOverview());
+    }
+    if (!jobs.length) {
+      setLoading(false);
+      return;
+    }
+    Promise.allSettled(jobs).finally(() => setLoading(false));
 
     if (user?.role === 'Employee') {
       fetchPendingTasks();
     }
-  }, [user?.role]);
+  }, [user?.role, user?.is_admin]);
 
   const fetchPendingTasks = async () => {
     try {
@@ -111,8 +176,17 @@ export const Dashboard = () => {
       setLeadReport(response.data);
     } catch (err) {
       toast.error('Failed to load lead report');
-    } finally {
-      setLoading(false);
+    }
+  };
+
+  const fetchAdminOverview = async () => {
+    try {
+      const response = await axios.get(`${API}/dashboard/admin-overview`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      setAdminOverview(response.data);
+    } catch (err) {
+      toast.error('Failed to load screen counts');
     }
   };
 
@@ -230,6 +304,150 @@ export const Dashboard = () => {
           </>
         }
       />
+
+      {isAdmin && adminOverview ? (
+        <div className="space-y-4 sm:space-y-5" data-testid="admin-screen-overview">
+          <ScreenSection
+            icon={Droplets}
+            title="View CGWA"
+            description="Expired and upcoming validity counts"
+            onOpen={() => navigate('/view-cgwa')}
+          >
+            {adminOverview.cgwa?.error ? (
+              <p className="text-sm text-muted-foreground">{adminOverview.cgwa.error}</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <CountTile label="CGWA records" value={adminOverview.cgwa?.total} />
+                <CountTile label="NOC expired" value={adminOverview.cgwa?.noc?.expired} />
+                <CountTile label="NOC expire in 30 days" value={adminOverview.cgwa?.noc?.expiring_30} />
+                <CountTile label="NOC expire in 90 days" value={adminOverview.cgwa?.noc?.expiring_90} />
+                <CountTile label="NOC expired or 90 days" value={adminOverview.cgwa?.noc?.expired_or_expiring_90} />
+                <CountTile label="Telemetry expired" value={adminOverview.cgwa?.telemetry?.expired} />
+                <CountTile label="Telemetry expire in 30 days" value={adminOverview.cgwa?.telemetry?.expiring_30} />
+                <CountTile label="Telemetry expire in 90 days" value={adminOverview.cgwa?.telemetry?.expiring_90} />
+                <CountTile label="Calibration expired" value={adminOverview.cgwa?.calibration?.expired} />
+                <CountTile label="Calibration expire in 30 days" value={adminOverview.cgwa?.calibration?.expiring_30} />
+                <CountTile label="Calibration expire in 90 days" value={adminOverview.cgwa?.calibration?.expiring_90} />
+                <CountTile label="Drafts" value={adminOverview.cgwa?.drafts} />
+              </div>
+            )}
+          </ScreenSection>
+
+          <ScreenSection
+            icon={Target}
+            title="Leads"
+            description="Total leads, pending leads, and who they are pending with"
+            onOpen={() => navigate('/leads')}
+          >
+            {adminOverview.leads?.error ? (
+              <p className="text-sm text-muted-foreground">{adminOverview.leads.error}</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                  <CountTile label="Total leads" value={adminOverview.leads?.total} />
+                  <CountTile label="Pending" value={adminOverview.leads?.pending} />
+                  <CountTile label="Won" value={adminOverview.leads?.won} />
+                  <CountTile label="Lost" value={adminOverview.leads?.lost} />
+                  <CountTile label="Won, waiting on Operations" value={adminOverview.leads?.waiting_operations} />
+                  {Object.entries(adminOverview.leads?.by_status || {}).map(([status, count]) => (
+                    <CountTile key={status} label={status} value={count} />
+                  ))}
+                </div>
+                <PeopleCounts title="Pending with" rows={adminOverview.leads?.pending_with} />
+              </>
+            )}
+          </ScreenSection>
+
+          <ScreenSection
+            icon={MapPin}
+            title="Site visits"
+            description="Scheduled, pending, and done"
+            onOpen={() => navigate('/site-visits')}
+          >
+            {adminOverview.site_visits?.error ? (
+              <p className="text-sm text-muted-foreground">{adminOverview.site_visits.error}</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                  <CountTile label="All visits" value={adminOverview.site_visits?.total} />
+                  <CountTile label="Today" value={adminOverview.site_visits?.today} />
+                  <CountTile label="Scheduled" value={adminOverview.site_visits?.scheduled} />
+                  <CountTile label="Pending" value={adminOverview.site_visits?.pending} hint="In progress" />
+                  <CountTile label="Done" value={adminOverview.site_visits?.done} />
+                  <CountTile label="Cancelled" value={adminOverview.site_visits?.cancelled} />
+                </div>
+                <PeopleCounts title="Scheduled or pending with" rows={adminOverview.site_visits?.pending_with} />
+              </>
+            )}
+          </ScreenSection>
+
+          <ScreenSection
+            icon={Wallet}
+            title="Outstanding"
+            description="Open bills and pending amounts"
+            onOpen={() => navigate('/outstanding')}
+          >
+            {adminOverview.outstanding?.error ? (
+              <p className="text-sm text-muted-foreground">{adminOverview.outstanding.error}</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <CountTile label="Open bills" value={adminOverview.outstanding?.open} />
+                <CountTile label="Pending amount" value={money(adminOverview.outstanding?.pending_amount)} />
+                <CountTile label="Parties" value={adminOverview.outstanding?.parties} />
+                <CountTile label="Over 90 days" value={adminOverview.outstanding?.over_90} hint={money(adminOverview.outstanding?.over_90_amount)} />
+                <CountTile label="Still to map" value={adminOverview.outstanding?.unmapped} />
+                <CountTile label="Cleared" value={adminOverview.outstanding?.cleared} />
+                <CountTile label="All bills" value={adminOverview.outstanding?.total_bills} />
+              </div>
+            )}
+          </ScreenSection>
+
+          <ScreenSection
+            icon={CalendarCheck}
+            title="Attendance"
+            description={`Today, ${adminOverview.attendance?.date || ''}`}
+            onOpen={() => navigate('/attendance')}
+          >
+            {adminOverview.attendance?.error ? (
+              <p className="text-sm text-muted-foreground">{adminOverview.attendance.error}</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <CountTile label="Employees" value={adminOverview.attendance?.employees} />
+                <CountTile label="Present" value={adminOverview.attendance?.present} />
+                <CountTile label="Absent" value={adminOverview.attendance?.absent} />
+                <CountTile label="Late login" value={adminOverview.attendance?.late} />
+                <CountTile label="On tour" value={adminOverview.attendance?.on_tour} />
+                <CountTile label="Half day" value={adminOverview.attendance?.half_day} />
+                <CountTile label="Leave" value={adminOverview.attendance?.leave} />
+                <CountTile label="Pending approval" value={adminOverview.attendance?.pending_approval} />
+              </div>
+            )}
+          </ScreenSection>
+
+          <ScreenSection
+            icon={Wrench}
+            title="Service and maintenance"
+            description="Total jobs, pending jobs, and who each pending state sits with"
+            onOpen={() => navigate('/service-maintenance')}
+          >
+            {adminOverview.service?.error ? (
+              <p className="text-sm text-muted-foreground">{adminOverview.service.error}</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                  <CountTile label="Total" value={adminOverview.service?.total} />
+                  <CountTile label="Pending" value={adminOverview.service?.pending} />
+                  <CountTile label="Completed" value={adminOverview.service?.completed} />
+                  {Object.entries(adminOverview.service?.pending_by_status || {}).map(([status, count]) => (
+                    <CountTile key={status} label={status} value={count} />
+                  ))}
+                </div>
+                <PeopleCounts title="Pending with" rows={adminOverview.service?.pending_with} />
+              </>
+            )}
+          </ScreenSection>
+        </div>
+      ) : null}
 
       {canSeeLeads && leadReport ? (
         <>
