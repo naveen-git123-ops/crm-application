@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,11 @@ export const Login = () => {
   const [loading, setLoading] = useState(false);
   const { login, register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = (() => {
+    const from = location.state?.from;
+    return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/dashboard';
+  })();
 
   const getErrorMessage = (error) => {
     const data = error.response?.data;
@@ -81,7 +86,7 @@ export const Login = () => {
         await register(formData.email, formData.password, formData.name, formData.employee_id, formData.role);
         toast.success('Registration successful!');
       }
-      navigate('/dashboard');
+      navigate(returnTo);
     } catch (error) {
       toast.error(mode === 'login' || mode === 'signup' ? getErrorMessage(error) : getApiErrorMessage(error, getErrorMessage(error)));
     } finally {

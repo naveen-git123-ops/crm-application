@@ -1,11 +1,12 @@
 import React from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { isAdminUser, userHasPermission } from '@/lib/permissions';
 
 /** Auth gate for layout routes — renders child routes via Outlet. */
 export const RequireAuth = () => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -16,7 +17,7 @@ export const RequireAuth = () => {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
   }
 
   return <Outlet />;
@@ -24,6 +25,7 @@ export const RequireAuth = () => {
 
 export const ProtectedRoute = ({ children, allowedRoles = [], requiredPermission = null, allow = null }) => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -34,7 +36,7 @@ export const ProtectedRoute = ({ children, allowedRoles = [], requiredPermission
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
   }
 
   if (typeof allow === 'function' && !allow(user)) {

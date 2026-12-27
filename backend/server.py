@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from sqlalchemy import create_engine, Column, String, Float, Integer, DateTime, Text, Numeric, func, cast, ForeignKey, case, and_
+from sqlalchemy import create_engine, Column, String, Float, Integer, DateTime, Text, Numeric, func, cast, ForeignKey, case, and_, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -927,6 +927,26 @@ class CGWFlowMetreModel(Base):
     last_modified_by_name = Column(String(255), nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
+class CgwExpiryActionModel(Base):
+    """Morning CGWA expiry list and the action recorded on View CGWA that day."""
+    __tablename__ = 'cgw_expiry_actions'
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    digest_date = Column(String(10), nullable=False, index=True)
+    inventory_id = Column(String(50), nullable=False, index=True)
+    bucket = Column(String(20), nullable=False)  # expired | upcoming
+    customer_name = Column(String(255), nullable=True)
+    location = Column(String(500), nullable=True)
+    noc_no = Column(String(200), nullable=True)
+    valid_upto = Column(String(10), nullable=True)
+    action_taken = Column(String(10), nullable=True)  # yes | no
+    comments = Column(String(1000), nullable=True)
+    action_by_employee_id = Column(String(50), nullable=True)
+    action_by_name = Column(String(255), nullable=True)
+    action_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+    __table_args__ = (UniqueConstraint('digest_date', 'inventory_id', name='uq_cgw_expiry_action_day'),)
 
 
 class AppSettingModel(Base):
@@ -2125,6 +2145,14 @@ def migrate_cgw_flow_metres_wizard_draft_json():
 
 
 _safe_migrate(migrate_cgw_flow_metres_wizard_draft_json)
+
+
+def migrate_cgw_expiry_actions_table():
+    """Create the daily CGWA expiry action table used by View CGWA and the 5:30 PM mail."""
+    CgwExpiryActionModel.__table__.create(bind=engine, checkfirst=True)
+
+
+_safe_migrate(migrate_cgw_expiry_actions_table)
 # Seed default roles (Admin cannot be edited/deleted; others can)
 DEFAULT_PERMISSION_KEYS = [
     "dashboard", "leads", "employees", "attendance", "monthly-report", "leaves", "expenses",
@@ -14984,6 +15012,360 @@ def run_cgw_renewal_digest_job(
         db.close()
 
 
+CGWA_EXPIRY_DIGEST_TO = 'operations@resoline.in'
+CGWA_EXPIRY_DIGEST_CC = 'nayak15pritam@gmail.com'
+
+
+def _crm_public_base_url() -> str:
+    return (
+        os.environ.get('FRONTEND_URL')
+        or os.environ.get('CRM_PUBLIC_URL')
+        or 'https://web.resoline.in'
+    ).rstrip('/')
+
+
+def _cgwa_view_url(inventory_id: str) -> str:
+    from urllib.parse import quote
+    code = str(inventory_id or '').strip()
+    return f'{_crm_public_base_url()}/view-cgwa?open={quote(code)}'
+
+
+def _collect_cgwa_expiry_rows(db: Session, today: date) -> Tuple[List[dict], List[dict]]:
+    """Submitted CGWA rows whose current NOC valid-upto is already past, or due within 30 days."""
+    expired: List[dict] = []
+    upcoming: List[dict] = []
+    horizon = today + timedelta(days=30)
+    for item in db.query(CGWFlowMetreModel).all():
+        if _is_cgw_draft_record(item):
+            continue
+        snap = _cgw_effective_noc_snapshot(item)
+        valid_upto = parse_cgw_renewal_date(snap.get('valid_upto')) or parse_cgw_renewal_date(item.noc_valid_upto)
+        if not valid_upto:
+            continue
+        row = {
+            'inventory_id': (item.inventory_id or '').strip() or '—',
+            'customer_name': (item.customer_name or '').strip() or '—',
+            'location': (item.location or '').strip() or '—',
+            'noc_no': snap.get('noc_no') or '—',
+            'valid_upto': valid_upto.isoformat(),
+            'days': abs((valid_upto - today).days),
+        }
+        if valid_upto < today:
+            expired.append(row)
+        elif valid_upto <= horizon:
+            upcoming.append(row)
+    expired.sort(key=lambda row: (row['valid_upto'], row['customer_name'], row['inventory_id']))
+    upcoming.sort(key=lambda row: (row['valid_upto'], row['customer_name'], row['inventory_id']))
+    return expired, upcoming
+
+
+def _cgwa_expiry_table_html(title: str, rows: List[dict], days_label: str) -> str:
+    head = (
+        '<tr>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">CGWA number</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Customer</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Location</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">NOC no.</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Valid upto</th>'
+        f'<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">{html.escape(days_label)}</th>'
+        '</tr>'
+    )
+    if not rows:
+        body = (
+            '<tr><td colspan="6" style="padding:8px;border:1px solid #d6d3d1;">None</td></tr>'
+        )
+    else:
+        cells = []
+        for row in rows:
+            code = html.escape(row['inventory_id'])
+            link = html.escape(_cgwa_view_url(row['inventory_id']), quote=True)
+            cells.append(
+                '<tr>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;"><a href="{link}">{code}</a></td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(row["customer_name"])}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(row["location"])}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(str(row["noc_no"]))}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(row["valid_upto"])}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{int(row["days"])}</td>'
+                '</tr>'
+            )
+        body = ''.join(cells)
+    return (
+        f'<h3 style="margin:20px 0 8px;">{html.escape(title)} ({len(rows)})</h3>'
+        f'<table style="border-collapse:collapse;width:100%;font-size:13px;">{head}{body}</table>'
+    )
+
+
+def run_cgwa_expiry_digest_job() -> Dict[str, Any]:
+    """Daily 09:30 email of expired CGWA NOCs and those expiring within 30 days."""
+    out: Dict[str, Any] = {
+        'email_sent': False,
+        'expired_count': 0,
+        'upcoming_count': 0,
+        'send_error': None,
+        'message': '',
+    }
+    db = SessionLocal()
+    try:
+        today = attendance_local_now().date()
+        expired, upcoming = _collect_cgwa_expiry_rows(db, today)
+        _save_cgwa_expiry_snapshot(db, today, expired, upcoming)
+        out['expired_count'] = len(expired)
+        out['upcoming_count'] = len(upcoming)
+        smtp_ok, missing = smtp_env_status()
+        if not smtp_ok:
+            out['message'] = f'SMTP is not configured: {", ".join(missing)}'
+            logging.warning('CGWA expiry digest skipped: %s', out['message'])
+            return out
+        subject = (
+            f'CGWA expiry — {len(expired)} expired, {len(upcoming)} due in 30 days — {today.isoformat()}'
+        )
+        body = (
+            '<div style="font-family:Arial,sans-serif;color:#1c1917;">'
+            f'<p>CGWA records as of {html.escape(today.isoformat())} ({html.escape(ATTENDANCE_TZ_NAME)}).</p>'
+            '<p>Click a CGWA number to open that record on View CGWA.</p>'
+            + _cgwa_expiry_table_html('Already expired', expired, 'Days expired')
+            + _cgwa_expiry_table_html('Expiring in the next 30 days', upcoming, 'Days left')
+            + '</div>'
+        )
+        ok, err = send_email(
+            CGWA_EXPIRY_DIGEST_TO,
+            subject,
+            body,
+            is_html=True,
+            cc=[CGWA_EXPIRY_DIGEST_CC],
+        )
+        out['email_sent'] = ok
+        out['send_error'] = err
+        out['message'] = (
+            f'CGWA expiry email sent to {CGWA_EXPIRY_DIGEST_TO}.'
+            if ok else (err or 'SMTP send failed')
+        )
+        if ok:
+            logging.info(
+                'CGWA expiry digest sent to %s (expired=%d, upcoming=%d)',
+                CGWA_EXPIRY_DIGEST_TO, len(expired), len(upcoming),
+            )
+        else:
+            logging.warning('CGWA expiry digest failed: %s', err)
+        return out
+    except Exception as e:
+        logging.exception('CGWA expiry digest failed: %s', e)
+        out['send_error'] = str(e)
+        out['message'] = f'CGWA expiry digest error: {e}'
+        return out
+    finally:
+        db.close()
+
+
+def _cgw_expiry_action_dict(row: CgwExpiryActionModel) -> Dict[str, Any]:
+    return {
+        'inventory_id': row.inventory_id,
+        'digest_date': row.digest_date,
+        'bucket': row.bucket,
+        'customer_name': row.customer_name,
+        'location': row.location,
+        'noc_no': row.noc_no,
+        'valid_upto': row.valid_upto,
+        'action_taken': row.action_taken,
+        'comments': row.comments,
+        'action_by_name': row.action_by_name,
+        'action_at': row.action_at.isoformat(timespec='seconds') if row.action_at else None,
+    }
+
+
+def _save_cgwa_expiry_snapshot(db: Session, today: date, expired: List[dict], upcoming: List[dict]) -> None:
+    day = today.isoformat()
+    existing = {
+        row.inventory_id: row
+        for row in db.query(CgwExpiryActionModel).filter(CgwExpiryActionModel.digest_date == day).all()
+    }
+    for bucket, rows in (('expired', expired), ('upcoming', upcoming)):
+        for item in rows:
+            code = str(item.get('inventory_id') or '').strip()
+            if not code or code == '—':
+                continue
+            row = existing.get(code)
+            if row is None:
+                row = CgwExpiryActionModel(digest_date=day, inventory_id=code, bucket=bucket)
+                db.add(row)
+                existing[code] = row
+            row.bucket = bucket
+            row.customer_name = item.get('customer_name')
+            row.location = item.get('location')
+            row.noc_no = item.get('noc_no')
+            row.valid_upto = item.get('valid_upto')
+    db.commit()
+
+
+def _cgwa_action_table_html(title: str, rows: List[CgwExpiryActionModel]) -> str:
+    head = (
+        '<tr>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">CGWA number</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Customer</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Valid upto</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Action taken</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Comments</th>'
+        '<th style="text-align:left;padding:8px;border:1px solid #d6d3d1;background:#f5f5f4;">Updated by</th>'
+        '</tr>'
+    )
+    if not rows:
+        body = '<tr><td colspan="6" style="padding:8px;border:1px solid #d6d3d1;">None</td></tr>'
+    else:
+        cells = []
+        for row in rows:
+            code = html.escape(row.inventory_id or '—')
+            link = html.escape(_cgwa_view_url(row.inventory_id or ''), quote=True)
+            taken = 'Yes' if row.action_taken == 'yes' else 'No' if row.action_taken == 'no' else 'Not recorded'
+            cells.append(
+                '<tr>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;"><a href="{link}">{code}</a></td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(row.customer_name or "—")}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(row.valid_upto or "—")}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{taken}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(row.comments or "—")}</td>'
+                f'<td style="padding:8px;border:1px solid #d6d3d1;">{html.escape(row.action_by_name or "—")}</td>'
+                '</tr>'
+            )
+        body = ''.join(cells)
+    return (
+        f'<h3 style="margin:20px 0 8px;">{html.escape(title)} ({len(rows)})</h3>'
+        f'<table style="border-collapse:collapse;width:100%;font-size:13px;">{head}{body}</table>'
+    )
+
+
+def run_cgwa_expiry_followup_job() -> Dict[str, Any]:
+    """5:30 PM email: morning pending CGWA items, actions taken, and what is still pending."""
+    out: Dict[str, Any] = {'email_sent': False, 'pending_morning': 0, 'action_taken': 0, 'still_pending': 0, 'message': ''}
+    db = SessionLocal()
+    try:
+        today = attendance_local_now().date()
+        day = today.isoformat()
+        rows = db.query(CgwExpiryActionModel).filter(CgwExpiryActionModel.digest_date == day).all()
+        if not rows:
+            expired, upcoming = _collect_cgwa_expiry_rows(db, today)
+            _save_cgwa_expiry_snapshot(db, today, expired, upcoming)
+            rows = db.query(CgwExpiryActionModel).filter(CgwExpiryActionModel.digest_date == day).all()
+        taken = sorted(
+            [row for row in rows if row.action_taken == 'yes'],
+            key=lambda row: (row.customer_name or '', row.inventory_id or ''),
+        )
+        pending = sorted(
+            [row for row in rows if row.action_taken != 'yes'],
+            key=lambda row: (row.customer_name or '', row.inventory_id or ''),
+        )
+        out['pending_morning'] = len(rows)
+        out['action_taken'] = len(taken)
+        out['still_pending'] = len(pending)
+        smtp_ok, missing = smtp_env_status()
+        if not smtp_ok:
+            out['message'] = f'SMTP is not configured: {", ".join(missing)}'
+            logging.warning('CGWA follow-up skipped: %s', out['message'])
+            return out
+        subject = (
+            f'CGWA follow-up — {len(taken)} action taken, {len(pending)} still pending — {day}'
+        )
+        body = (
+            '<div style="font-family:Arial,sans-serif;color:#1c1917;">'
+            f'<p>Morning pending CGWA items: <b>{len(rows)}</b>.</p>'
+            f'<p>Action taken: <b>{len(taken)}</b>. Still pending: <b>{len(pending)}</b>.</p>'
+            '<p>Click a CGWA number to open that record on View CGWA.</p>'
+            + _cgwa_action_table_html('Action taken', taken)
+            + _cgwa_action_table_html('Still pending', pending)
+            + '</div>'
+        )
+        ok, err = send_email(
+            CGWA_EXPIRY_DIGEST_TO,
+            subject,
+            body,
+            is_html=True,
+            cc=[CGWA_EXPIRY_DIGEST_CC],
+        )
+        out['email_sent'] = ok
+        out['message'] = f'CGWA follow-up sent to {CGWA_EXPIRY_DIGEST_TO}.' if ok else (err or 'SMTP send failed')
+        if ok:
+            logging.info('CGWA follow-up sent (taken=%d, pending=%d)', len(taken), len(pending))
+        else:
+            logging.warning('CGWA follow-up failed: %s', err)
+        return out
+    except Exception as e:
+        logging.exception('CGWA follow-up failed: %s', e)
+        out['message'] = f'CGWA follow-up error: {e}'
+        return out
+    finally:
+        db.close()
+
+
+class CgwExpiryActionIn(BaseModel):
+    inventory_id: str
+    action_taken: Literal['yes', 'no']
+    comments: str = ''
+
+
+@api_router.get('/cgw-expiry-actions')
+def list_cgw_expiry_actions(
+    digest_date: Optional[str] = None,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not can_manage_cgw(current_user, db):
+        raise HTTPException(status_code=403, detail='You do not have CGWA access')
+    day = (digest_date or attendance_local_now().date().isoformat()).strip()
+    rows = db.query(CgwExpiryActionModel).filter(CgwExpiryActionModel.digest_date == day).all()
+    if not rows and day == attendance_local_now().date().isoformat():
+        today = attendance_local_now().date()
+        expired, upcoming = _collect_cgwa_expiry_rows(db, today)
+        _save_cgwa_expiry_snapshot(db, today, expired, upcoming)
+        rows = db.query(CgwExpiryActionModel).filter(CgwExpiryActionModel.digest_date == day).all()
+    return [_cgw_expiry_action_dict(row) for row in rows]
+
+
+@api_router.put('/cgw-expiry-actions')
+def save_cgw_expiry_action(
+    body: CgwExpiryActionIn,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not can_manage_cgw(current_user, db):
+        raise HTTPException(status_code=403, detail='You do not have CGWA access')
+    code = str(body.inventory_id or '').strip()
+    comments = str(body.comments or '').strip()
+    if len(comments) < 3:
+        raise HTTPException(status_code=422, detail='Enter comments for this action')
+    item = db.query(CGWFlowMetreModel).filter(CGWFlowMetreModel.inventory_id == code).first()
+    if not item:
+        item = db.query(CGWFlowMetreModel).filter(CGWFlowMetreModel.id == code).first()
+    if not item or _is_cgw_draft_record(item):
+        raise HTTPException(status_code=404, detail='CGWA record not found')
+    code = str(item.inventory_id or code).strip()
+    day = attendance_local_now().date().isoformat()
+    row = (
+        db.query(CgwExpiryActionModel)
+        .filter(CgwExpiryActionModel.digest_date == day, CgwExpiryActionModel.inventory_id == code)
+        .first()
+    )
+    if row is None:
+        snap = _cgw_effective_noc_snapshot(item)
+        row = CgwExpiryActionModel(
+            digest_date=day,
+            inventory_id=code,
+            bucket='expired',
+            customer_name=item.customer_name,
+            location=item.location,
+            noc_no=snap.get('noc_no'),
+            valid_upto=snap.get('valid_upto') if snap.get('valid_upto') != '—' else item.noc_valid_upto,
+        )
+        db.add(row)
+    row.action_taken = body.action_taken
+    row.comments = comments
+    row.action_by_employee_id = current_user.employee_id
+    row.action_by_name = current_user.name
+    row.action_at = attendance_local_now().replace(tzinfo=None)
+    db.commit()
+    db.refresh(row)
+    return _cgw_expiry_action_dict(row)
+
+
 TELEGRAM_TEXT_LIMIT = 3900
 
 
@@ -16413,6 +16795,18 @@ def _start_cgw_renewal_digest_scheduler():
         replace_existing=True,
     )
     _cgw_digest_scheduler.add_job(
+        run_cgwa_expiry_digest_job,
+        CronTrigger(hour=9, minute=30, timezone=sched_tz),
+        id='cgwa_expiry_digest_daily',
+        replace_existing=True,
+    )
+    _cgw_digest_scheduler.add_job(
+        run_cgwa_expiry_followup_job,
+        CronTrigger(hour=17, minute=30, timezone=sched_tz),
+        id='cgwa_expiry_followup_daily',
+        replace_existing=True,
+    )
+    _cgw_digest_scheduler.add_job(
         run_site_visit_telegram_reminders_job,
         CronTrigger(hour='6-9', minute=0, timezone=sched_tz),
         id='site_visit_telegram_reminders',
@@ -16420,6 +16814,8 @@ def _start_cgw_renewal_digest_scheduler():
     )
     _cgw_digest_scheduler.start()
     logger.info('CGW past-due renewal digest scheduled daily at 09:00 (%s)', ATTENDANCE_TZ_NAME)
+    logger.info('CGWA expiry email scheduled daily at 09:30 (%s)', ATTENDANCE_TZ_NAME)
+    logger.info('CGWA action follow-up email scheduled daily at 17:30 (%s)', ATTENDANCE_TZ_NAME)
     logger.info('Expired NOC Telegram digest scheduled daily at 09:00 (%s)', ATTENDANCE_TZ_NAME)
     logger.info(
         'Site visit Telegram reminders scheduled at 06:00 + hourly reminders 07/08/09 (%s)',

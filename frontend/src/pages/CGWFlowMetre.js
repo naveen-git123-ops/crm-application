@@ -6,13 +6,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { useRegisterPageHeader } from '@/contexts/PageHeaderContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/page';
 import { Plus, Minus, Edit, Trash2, Search, Mail, Phone, Filter, X, FileText, Eye, Upload, Download, History, Save, Calendar, Check, SearchX, FolderOpen, ChevronDown, MapPin } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { API_ENDPOINT, BACKEND_BASE_URL } from '@/lib/apiConfig';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { userCanDeleteCgw, userCanManageCgw, userCanEditCgwRecord, userCanEditSubmittedCgw, isAdminUser } from '@/lib/permissions';
@@ -829,6 +830,23 @@ function isNocValidUptoExpired(nocValidUptoRaw) {
   return startOfLocalDay(dt).getTime() < today.getTime();
 }
 
+function cgwExpiryValidUpto(item) {
+  const current = pickCurrentNocRecord(nocRecordsFromItem(item));
+  return current?.valid_upto || item?.noc_valid_upto || '';
+}
+
+function cgwNeedsExpiryAction(item) {
+  if (!item || String(item.status || '').toLowerCase() === 'draft') return false;
+  const validUpto = cgwExpiryValidUpto(item);
+  return isNocValidUptoExpired(validUpto) || isNocValidUptoExpiringWithinDays(validUpto, 30);
+}
+
+function cgwExpiryActionLabel(action) {
+  if (action?.action_taken === 'yes') return 'Action taken';
+  if (action?.action_taken === 'no') return 'No action';
+  return 'Pending';
+}
+
 function isNocValidUptoExpiringWithinDays(nocValidUptoRaw, days) {
   const dt = parseGridDate(nocValidUptoRaw);
   if (!dt) return false;
@@ -1138,7 +1156,7 @@ function CgwMobileSection({ title, rows }) {
 }
 
 /** Phone-friendly card for one customer group (replaces the 60-column grid below md). */
-function CgwMobileGroupCard({ group, canManage, canDeleteCgw, onOpenGroup, onEdit, onDelete, onOpenNoc, onOpenMedia }) {
+function CgwMobileGroupCard({ group, canManage, canDeleteCgw, showExpiryAction, expiryActions, onTakeExpiryAction, onOpenGroup, onEdit, onDelete, onOpenNoc, onOpenMedia }) {
   const [expanded, setExpanded] = useState(false);
   const anchor = group.rows[0] || {};
   const name = anchor.customer_name || 'Unnamed customer';
@@ -1210,6 +1228,19 @@ function CgwMobileGroupCard({ group, canManage, canDeleteCgw, onOpenGroup, onEdi
                 <CgwValidityChip label="Calib." value={item.calibration_valid_to} />
                 <CgwValidityChip label="Telem." value={item.telemetry_valid_to} />
               </div>
+              {showExpiryAction && (cgwNeedsExpiryAction(item) || expiryActions?.[item.inventory_id]) ? (
+                <div className="mt-2.5 rounded-lg border border-border bg-muted/40 p-2">
+                  <p className="text-xs font-semibold text-foreground">{cgwExpiryActionLabel(expiryActions?.[item.inventory_id])}</p>
+                  {expiryActions?.[item.inventory_id]?.comments ? (
+                    <p className="mt-0.5 text-xs text-muted-foreground">{expiryActions[item.inventory_id].comments}</p>
+                  ) : null}
+                  {canManage ? (
+                    <Button type="button" variant="outline" className="mt-2 h-10 w-full rounded-xl" onClick={() => onTakeExpiryAction(item)}>
+                      Take action
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
               {canManage || item.noc_document_url ? (
                 <div className="mt-2.5 flex gap-2">
                   {canManage ? (
@@ -1362,6 +1393,8 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
   const { id: routeEditId } = useParams();
+  const [searchParams] = useSearchParams();
+  const openedFromEmail = useRef('');
   const isCreateScreen = mode === 'create';
   const isViewScreen = mode === 'view';
   const isDraftsScreen = mode === 'drafts';
@@ -1370,6 +1403,11 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
   const hasCgwAccess = userCanManageCgw(user);
   const [items, setItems] = useState([]);
   const [filteredItems, setFilteredItems] = useState([]);
+  const [expiryActions, setExpiryActions] = useState({});
+  const [expiryActionItem, setExpiryActionItem] = useState(null);
+  const [expiryActionTaken, setExpiryActionTaken] = useState('yes');
+  const [expiryActionComments, setExpiryActionComments] = useState('');
+  const [expiryActionSaving, setExpiryActionSaving] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(mode !== 'create');
@@ -1970,6 +2008,22 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
     }
   };
 
+  const fetchExpiryActions = async () => {
+    if (!isViewScreen) return;
+    try {
+      const response = await axios.get(`${API}/cgw-expiry-actions`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      });
+      const next = {};
+      (response.data || []).forEach((row) => {
+        if (row?.inventory_id) next[row.inventory_id] = row;
+      });
+      setExpiryActions(next);
+    } catch (error) {
+      setExpiryActions({});
+    }
+  };
+
   const fetchItems = async () => {
     try {
       const response = await axios.get(`${API}/cgw-flow-metres`, {
@@ -1977,10 +2031,46 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
       });
       setItems(response.data);
       setFilteredItems(response.data);
+      await fetchExpiryActions();
     } catch (error) {
       toast.error('Failed to load inventory items');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openExpiryAction = (item) => {
+    const existing = expiryActions[item?.inventory_id] || {};
+    setExpiryActionItem(item);
+    setExpiryActionTaken(existing.action_taken === 'no' ? 'no' : 'yes');
+    setExpiryActionComments(existing.comments || '');
+  };
+
+  const saveExpiryAction = async () => {
+    const comments = expiryActionComments.trim();
+    if (!expiryActionItem?.inventory_id) return;
+    if (comments.length < 3) {
+      toast.error('Enter comments for this action');
+      return;
+    }
+    setExpiryActionSaving(true);
+    try {
+      const response = await axios.put(
+        `${API}/cgw-expiry-actions`,
+        {
+          inventory_id: expiryActionItem.inventory_id,
+          action_taken: expiryActionTaken,
+          comments,
+        },
+        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } },
+      );
+      setExpiryActions((prev) => ({ ...prev, [response.data.inventory_id]: response.data }));
+      setExpiryActionItem(null);
+      toast.success('Action saved');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Could not save this action'));
+    } finally {
+      setExpiryActionSaving(false);
     }
   };
 
@@ -3255,6 +3345,21 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
     setCustomerPreviewCode(code);
     setCustomerPreviewOpen(true);
   };
+
+  useEffect(() => {
+    if (!isViewScreen || items.length === 0) return;
+    const wanted = String(searchParams.get('open') || '').trim();
+    if (!wanted || openedFromEmail.current === wanted) return;
+    const match = items.find((item) => String(item.inventory_id || '').trim().toLowerCase() === wanted.toLowerCase());
+    if (!match) return;
+    const key = match.customer_id || match.customer_name || match.id;
+    const rows = items
+      .filter((item) => (item.customer_id || item.customer_name || item.id) === key)
+      .filter((item) => String(item.status || '').toLowerCase() !== 'draft')
+      .sort((a, b) => compareCgwaIds(a.inventory_id, b.inventory_id));
+    openedFromEmail.current = wanted;
+    openCustomerPreview({ key, rows: rows.length ? rows : [match] });
+  }, [isViewScreen, items, searchParams, customerCodeById]);
 
   const openMediaDialog = (item, category = 'bw_geo_flowmeter', selectedFileId = null) => {
     setMediaDialogItem(item);
@@ -4886,6 +4991,18 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
         </Card>
       )}
 
+      {isViewScreen && !loading ? (
+        <Card className="mb-3 px-4 py-3">
+          <p className="text-sm font-semibold text-foreground">Today&apos;s expiry actions</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {Object.keys(expiryActions).length} on the morning list ·{' '}
+            {Object.values(expiryActions).filter((row) => row.action_taken === 'yes').length} action taken ·{' '}
+            {Object.values(expiryActions).filter((row) => row.action_taken !== 'yes').length} still pending.
+            Record Yes or No with comments on each CGWA. A 5:30 PM mail reports what is still open.
+          </p>
+        </Card>
+      ) : null}
+
       {/* Inventory grid */}
       {filteredItems.length > 0 ? (
         <Card className="overflow-hidden">
@@ -4899,6 +5016,9 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                 group={group}
                 canManage={canManage}
                 canDeleteCgw={canDeleteCgw}
+                showExpiryAction={isViewScreen}
+                expiryActions={expiryActions}
+                onTakeExpiryAction={openExpiryAction}
                 onOpenGroup={openCustomerPreview}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
@@ -4966,6 +5086,11 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                   ) : (
                     <th rowSpan={2} className="align-middle text-center py-2 px-2 font-semibold text-amber-900 bg-amber-100/80 border-r border-amber-200 min-w-[120px]">
                       <CgwGridSectionHeader title="5 · Additional attachment" isOpen={cgwGridSectionsOpen.lifecycleAdditional} onToggle={() => toggleCgwGridSection('lifecycleAdditional')} />
+                    </th>
+                  )}
+                  {isViewScreen && canManage && (
+                    <th rowSpan={2} className="text-left py-3 px-4 font-semibold text-foreground whitespace-nowrap border-l border-border align-middle bg-muted min-w-[160px]">
+                      EXPIRY ACTION
                     </th>
                   )}
                   {canManage && (
@@ -5388,6 +5513,27 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
                         </td>
                       )}
 
+                      {isViewScreen && canManage && (
+                        <td className="py-3 px-4 align-top">
+                          {cgwNeedsExpiryAction(item) || expiryActions[item.inventory_id] ? (
+                            <div className="min-w-[148px]">
+                              <p className={`text-xs font-semibold ${expiryActions[item.inventory_id]?.action_taken === 'yes' ? 'text-emerald-700' : 'text-amber-800'}`}>
+                                {cgwExpiryActionLabel(expiryActions[item.inventory_id])}
+                              </p>
+                              {expiryActions[item.inventory_id]?.comments ? (
+                                <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground" title={expiryActions[item.inventory_id].comments}>
+                                  {expiryActions[item.inventory_id].comments}
+                                </p>
+                              ) : null}
+                              <Button type="button" variant="outline" size="sm" className="mt-1.5 h-8" onClick={() => openExpiryAction(item)}>
+                                Take action
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      )}
                       {canManage && (
                         <td className="py-3 px-4">
                           <div className="flex gap-1.5">
@@ -6263,11 +6409,54 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!expiryActionItem} onOpenChange={(open) => { if (!open) setExpiryActionItem(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Take action — {expiryActionItem?.inventory_id || ''}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {expiryActionItem?.customer_name || 'CGWA'} · NOC valid upto {cgwExpiryValidUpto(expiryActionItem) || '—'}
+          </p>
+          <div className="mt-3">
+            <Label>Action taken</Label>
+            <div className="mt-2 flex gap-2">
+              <Button type="button" variant={expiryActionTaken === 'yes' ? 'default' : 'outline'} className="h-10 flex-1" onClick={() => setExpiryActionTaken('yes')}>
+                Yes
+              </Button>
+              <Button type="button" variant={expiryActionTaken === 'no' ? 'default' : 'outline'} className="h-10 flex-1" onClick={() => setExpiryActionTaken('no')}>
+                No
+              </Button>
+            </div>
+          </div>
+          <div className="mt-3">
+            <Label htmlFor="cgw-expiry-action-comments">Comments</Label>
+            <Textarea
+              id="cgw-expiry-action-comments"
+              className="mt-1"
+              value={expiryActionComments}
+              onChange={(e) => setExpiryActionComments(e.target.value)}
+              placeholder="What was done, or why it is still pending"
+            />
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setExpiryActionItem(null)}>Cancel</Button>
+            <Button type="button" disabled={expiryActionSaving} onClick={saveExpiryAction}>
+              {expiryActionSaving ? 'Saving…' : 'Save action'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <CgwCustomerPreviewDialog
         open={customerPreviewOpen}
         onOpenChange={setCustomerPreviewOpen}
         group={customerPreviewGroup}
         customerCode={customerPreviewCode}
+        showExpiryAction={isViewScreen && canManage}
+        expiryActions={expiryActions}
+        onTakeExpiryAction={openExpiryAction}
+        needsExpiryAction={cgwNeedsExpiryAction}
+        actionLabel={cgwExpiryActionLabel}
         onPreviewNoc={(item) => {
           if (item) openNocDialog(item, { startInPreviewMode: true });
         }}

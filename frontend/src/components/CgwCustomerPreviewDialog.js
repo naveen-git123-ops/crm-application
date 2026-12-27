@@ -378,6 +378,11 @@ export function CgwCustomerPreviewDialog({
   onOpenChange,
   group,
   customerCode = '',
+  showExpiryAction = false,
+  expiryActions = {},
+  onTakeExpiryAction,
+  needsExpiryAction,
+  actionLabel,
   onPreviewNoc,
 }) {
   const [loading, setLoading] = useState(false);
@@ -499,6 +504,36 @@ export function CgwCustomerPreviewDialog({
               </div>
             ) : (
               <div className="space-y-5 max-w-[1320px] mx-auto">
+                {showExpiryAction ? (
+                  <div className="rounded-xl border border-border bg-white p-4">
+                    <p className="text-sm font-semibold text-foreground">Expiry action</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Record whether action was taken today. The 5:30 PM mail uses this.</p>
+                    <div className="mt-3 space-y-2">
+                      {(group?.rows || []).map((item) => {
+                        const action = expiryActions?.[item.inventory_id];
+                        const due = needsExpiryAction ? needsExpiryAction(item) : false;
+                        if (!due && !action) return null;
+                        return (
+                          <div key={item.id || item.inventory_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+                            <div className="min-w-0">
+                              <p className="font-mono text-xs font-semibold text-foreground">{item.inventory_id || '—'}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {actionLabel ? actionLabel(action) : (action?.action_taken === 'yes' ? 'Action taken' : 'Pending')}
+                                {action?.comments ? ` · ${action.comments}` : ''}
+                              </p>
+                            </div>
+                            <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => onTakeExpiryAction?.(item)}>
+                              Take action
+                            </Button>
+                          </div>
+                        );
+                      })}
+                      {(group?.rows || []).every((item) => !(needsExpiryAction ? needsExpiryAction(item) : false) && !expiryActions?.[item.inventory_id]) ? (
+                        <p className="text-sm text-muted-foreground">No expired or 30-day CGWA item on this customer.</p>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
                 {/* Uploaded documents overview — always reflects every attachment on the customer */}
                 <SectionPanel
                   step="Docs"
