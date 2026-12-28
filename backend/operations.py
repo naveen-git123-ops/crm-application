@@ -231,6 +231,7 @@ class OperationModel(Base):
     outstanding_amount = Column(Float, default=0.0)
     warranty_notes = Column(String(1000), nullable=True)
     amc_notes = Column(String(1000), nullable=True)
+    stock_check_json = Column(Text, nullable=True)
     created_by_employee_id = Column(String(50), nullable=True)
     created_by_name = Column(String(255), nullable=True)
     created_at = Column(DateTime, default=datetime.now)
@@ -675,6 +676,134 @@ def _lead_payload(lead) -> Dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+def lead_po_lines(lead) -> List[Dict[str, Any]]:
+    """Product name and quantity from the lead: stock lines, purchase lines, then the enquiry."""
+    payload = _lead_payload(lead)
+    material = payload.get('material_product') if isinstance(payload.get('material_product'), dict) else {}
+    lines: List[Dict[str, Any]] = []
+    for source in ('stock_items', 'purchase_items'):
+        rows = material.get(source) if isinstance(material.get(source), list) else []
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get('item_name') or '').strip()
+            if not name:
+                continue
+            qty = _as_float(row.get('quantity')) or 0
+            lines.append({
+                'key': str(row.get('id') or f'{source}-{index}'),
+                'product_name': name,
+                'specification': str(row.get('specification') or '').strip(),
+                'quantity': qty,
+                'uom': str(row.get('uom') or 'Nos').strip() or 'Nos',
+                'stock_item_id': str(row.get('stock_item_id') or '').strip(),
+                'vendor_name': str(row.get('vendor_name') or '').strip(),
+                'vendor_delivery_date': str(row.get('delivery_date') or '').strip()[:10],
+                'source': 'lead',
+            })
+    if not lines:
+        enquiry = str(getattr(lead, 'brief_of_enquiry', None) or '').strip()
+        if enquiry:
+            lines.append({
+                'key': 'enquiry',
+                'product_name': enquiry[:255],
+                'specification': '',
+                'quantity': 1,
+                'uom': 'Nos',
+                'stock_item_id': '',
+                'vendor_name': str(getattr(lead, 'vendor_name', None) or '').strip(),
+                'vendor_delivery_date': '',
+                'source': 'lead',
+            })
+    return lines
+
+
+def _norm(value: Any) -> str:
+    return ' '.join(str(value or '').strip().lower().split())
+
+
+def match_stock_item(line: Dict[str, Any], catalog: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Exact match on the linked stock id, then name, alias or item code. No fuzzy guess."""
+    wanted_id = str(line.get('stock_item_id') or '').strip()
+    if wanted_id:
+        for item in catalog:
+            if str(item.get('id')) == wanted_id:
+                return item
+    name = _norm(line.get('product_name'))
+    if not name:
+        return None
+    hits = []
+    for item in catalog:
+        labels = {_norm(item.get('name')), _norm(item.get('alias')), _norm(item.get('item_code')), _norm(item.get('sku'))}
+        labels.discard('')
+        if name in labels:
+            hits.append(item)
+    return hits[0] if len(hits) == 1 else None
+
+
+def line_result(line: Dict[str, Any]) -> str:
+    manual = str(line.get('manual_result') or '').strip()
+    if manual in ('in_stock', 'not_in_stock'):
+        return manual
+    if not line.get('stock_item_id') and not line.get('matched'):
+        return 'not_found'
+    needed = float(line.get('quantity') or 0)
+    available = float(line.get('available_qty') or 0)
+    if needed <= 0:
+        return 'not_found'
+    return 'in_stock' if available >= needed else 'short'
+
+
+def apply_stock_match(line: Dict[str, Any], catalog: List[Dict[str, Any]]) -> Dict[str, Any]:
+    chosen_id = str(line.get('stock_item_id') or '').strip()
+    item = None
+    if chosen_id:
+        item = next((row for row in catalog if str(row.get('id')) == chosen_id), None)
+    if item is None and not line.get('manual_pick'):
+        item = match_stock_item(line, catalog)
+    out = dict(line)
+    if item:
+        out['stock_item_id'] = item.get('id')
+        out['stock_item_name'] = item.get('name')
+        out['available_qty'] = float(item.get('quantity') or 0)
+        out['matched'] = True
+        out['match'] = 'manual' if line.get('manual_pick') else 'auto'
+    else:
+        out['stock_item_name'] = out.get('stock_item_name') or ''
+        out['available_qty'] = None
+        out['matched'] = False
+        out['match'] = 'none'
+    out['result'] = line_result(out)
+    return out
+
+
+def stock_check_summary(lines: List[Dict[str, Any]]) -> str:
+    if not lines:
+        return 'not_checked'
+    results = [line_result(line) for line in lines]
+    if all(result == 'in_stock' for result in results):
+        return 'in_stock'
+    if any(result in ('short', 'not_in_stock', 'not_found') for result in results):
+        return 'short'
+    return 'not_checked'
+
+
+def ensure_operation_schema(engine) -> None:
+    """Add stock_check_json on databases created before this column existed."""
+    from sqlalchemy import inspect, text
+    try:
+        inspector = inspect(engine)
+        if not inspector.has_table('crm_operations'):
+            return
+        columns = {col['name'] for col in inspector.get_columns('crm_operations')}
+        if 'stock_check_json' in columns:
+            return
+        with engine.begin() as conn:
+            conn.execute(text('ALTER TABLE crm_operations ADD COLUMN stock_check_json TEXT NULL'))
+    except Exception as exc:
+        logger.warning('Could not add crm_operations.stock_check_json: %s', exc)
+
+
 def lead_ready_for_operation(lead) -> bool:
     """A won lead waits on Operations until the Won screen is saved."""
     if str(getattr(lead, 'status', None) or '') != 'Won':
@@ -987,6 +1116,31 @@ class FollowupIn(BaseModel):
     status: Optional[str] = 'Open'
 
 
+class StockCheckLineIn(BaseModel):
+    key: Optional[str] = None
+    product_name: str
+    specification: Optional[str] = None
+    quantity: float = 0
+    uom: Optional[str] = 'Nos'
+    stock_item_id: Optional[str] = None
+    manual_pick: Optional[bool] = False
+    manual_result: Optional[str] = None
+    vendor_name: Optional[str] = None
+    vendor_po: Optional[str] = None
+    vendor_ship_date: Optional[str] = None
+    target_delivery_date: Optional[str] = None
+    arrived_date: Optional[str] = None
+    dispatch_date: Optional[str] = None
+    customer_delivery_date: Optional[str] = None
+    notes: Optional[str] = None
+    source: Optional[str] = None
+
+
+class StockCheckIn(BaseModel):
+    lines: List[StockCheckLineIn] = Field(default_factory=list)
+    action: Optional[str] = 'save'
+
+
 class DocumentIn(BaseModel):
     folder: Optional[str] = '18 Other'
     file_name: str
@@ -1133,6 +1287,164 @@ def _attention_reason(op: OperationModel, db: Session) -> Optional[Dict[str, Any
             'health': op.health_status,
         }
     return None
+
+
+TRACK_FIELDS = (
+    'vendor_name', 'vendor_po', 'vendor_ship_date', 'target_delivery_date',
+    'arrived_date', 'dispatch_date', 'customer_delivery_date', 'notes',
+)
+
+
+def stock_catalog(db: Session) -> List[Dict[str, Any]]:
+    from server import StockItemModel
+    rows = db.query(StockItemModel).filter(
+        (StockItemModel.status == None) | (StockItemModel.status == 'active')  # noqa: E711
+    ).all()
+    return [{
+        'id': row.id,
+        'name': row.name,
+        'alias': row.alias,
+        'item_code': row.item_code,
+        'sku': row.sku,
+        'unit': row.unit or 'Nos',
+        'quantity': float(row.quantity or 0),
+    } for row in rows]
+
+
+def _saved_stock_check(op: OperationModel) -> Dict[str, Any]:
+    saved = _json_load(getattr(op, 'stock_check_json', None), {})
+    return saved if isinstance(saved, dict) else {}
+
+
+def build_stock_check(db: Session, op: OperationModel, lead=None) -> Dict[str, Any]:
+    catalog = stock_catalog(db)
+    saved = _saved_stock_check(op)
+    saved_lines = {str(line.get('key')): line for line in (saved.get('lines') or []) if isinstance(line, dict)}
+    source_lines = lead_po_lines(lead) if lead else []
+    if not source_lines and saved.get('lines'):
+        source_lines = [line for line in saved['lines'] if isinstance(line, dict)]
+    lines = []
+    for raw in source_lines:
+        previous = saved_lines.get(str(raw.get('key'))) or {}
+        merged = {**raw}
+        for field in ('stock_item_id', 'manual_pick', 'manual_result', *TRACK_FIELDS, 'quantity', 'product_name', 'uom', 'specification'):
+            if previous.get(field) not in (None, ''):
+                merged[field] = previous.get(field)
+        if not merged.get('vendor_name'):
+            merged['vendor_name'] = raw.get('vendor_name') or ''
+        if not merged.get('target_delivery_date'):
+            merged['target_delivery_date'] = raw.get('vendor_delivery_date') or ''
+        lines.append(apply_stock_match(merged, catalog))
+    return {
+        'po_number': op.po_number or '',
+        'checked_at': saved.get('checked_at'),
+        'checked_by': saved.get('checked_by'),
+        'result': stock_check_summary(lines),
+        'lines': lines,
+        'catalog': [{'id': item['id'], 'name': item['name'], 'quantity': item['quantity'], 'unit': item['unit'], 'item_code': item.get('item_code') or ''} for item in catalog],
+    }
+
+
+def _sync_material_from_line(db: Session, op: OperationModel, line: Dict[str, Any]) -> None:
+    name = str(line.get('product_name') or '').strip()
+    if not name:
+        return
+    row = db.query(OperationMaterialModel).filter(
+        OperationMaterialModel.operation_id == op.id,
+        OperationMaterialModel.description == name,
+    ).first()
+    if not row:
+        row = OperationMaterialModel(operation_id=op.id, description=name)
+        db.add(row)
+    row.specification = line.get('specification') or row.specification
+    row.required_qty = float(line.get('quantity') or 0)
+    row.vendor_name = line.get('vendor_name') or row.vendor_name
+    row.vendor_po = line.get('vendor_po') or row.vendor_po
+    row.expected_dispatch = line.get('vendor_ship_date') or row.expected_dispatch
+    row.expected_delivery = line.get('target_delivery_date') or row.expected_delivery
+    row.actual_delivery = line.get('arrived_date') or row.actual_delivery
+    row.actual_dispatch = line.get('dispatch_date') or row.actual_dispatch
+    result = line_result(line)
+    if result == 'in_stock':
+        row.status = 'Received'
+        row.received_qty = row.required_qty
+    elif line.get('arrived_date'):
+        row.status = 'Received'
+        row.received_qty = row.required_qty
+    elif line.get('vendor_name'):
+        row.status = 'PO Issued'
+    else:
+        row.status = 'Required'
+
+
+def save_stock_check(db: Session, op: OperationModel, body: StockCheckIn, user, lead=None) -> Dict[str, Any]:
+    catalog = stock_catalog(db)
+    lines = []
+    for index, item in enumerate(body.lines):
+        raw = item.model_dump()
+        raw['key'] = raw.get('key') or f'manual-{index}'
+        raw['product_name'] = str(raw.get('product_name') or '').strip()
+        if not raw['product_name']:
+            continue
+        if raw.get('manual_result') not in (None, '', 'in_stock', 'not_in_stock'):
+            raise HTTPException(status_code=400, detail='Manual check must be in stock or not in stock')
+        for field in ('vendor_ship_date', 'target_delivery_date', 'arrived_date', 'dispatch_date', 'customer_delivery_date'):
+            if raw.get(field) and _parse_date(raw.get(field)) is None:
+                raise HTTPException(status_code=400, detail=f'{field.replace("_", " ")} is not a valid date')
+        lines.append(apply_stock_match(raw, catalog))
+    if not lines:
+        raise HTTPException(status_code=400, detail='Add at least one product from the lead PO')
+
+    summary = stock_check_summary(lines)
+    action = (body.action or 'save').strip()
+    if action == 'pack' and summary != 'in_stock':
+        raise HTTPException(status_code=400, detail='Every product must be in stock before packing')
+    if action == 'received':
+        waiting = [line['product_name'] for line in lines if line_result(line) != 'in_stock' and not line.get('arrived_date')]
+        if waiting:
+            raise HTTPException(status_code=400, detail='Record when these arrived: ' + ', '.join(waiting))
+
+    payload = {
+        'checked_at': _now().isoformat(timespec='seconds'),
+        'checked_by': getattr(user, 'name', None),
+        'result': summary,
+        'lines': lines,
+    }
+    op.stock_check_json = _json_dump(payload)
+    for line in lines:
+        _sync_material_from_line(db, op, line)
+
+    stages = stages_for(op.operation_type)
+    if action in ('pack', 'received') and 'Packing' in stages:
+        op.current_stage = 'Packing'
+        op.next_action = 'Pack the material and dispatch it'
+        op.next_action_date = _today().isoformat()
+        op.blocker_category = None
+        op.blocker_description = None
+    elif summary != 'in_stock':
+        if 'Stock Check' in stages:
+            op.current_stage = 'Stock Check'
+        op.blocker_category = 'Vendor production'
+        missing = [line['product_name'] for line in lines if line_result(line) != 'in_stock']
+        op.blocker_description = 'Not in stock: ' + ', '.join(missing)
+        targets = [line.get('target_delivery_date') for line in lines if line_result(line) != 'in_stock' and line.get('target_delivery_date')]
+        op.next_action = 'Track the vendor delivery for ' + ', '.join(missing)
+        op.next_action_date = min(targets) if targets else op.next_action_date
+    else:
+        op.next_action = 'Products are in stock. Pack and dispatch.'
+        op.next_action_date = _today().isoformat()
+        if op.current_stage == 'PO Received' and 'Stock Check' in stages:
+            op.current_stage = 'Stock Check'
+
+    add_timeline(
+        db, op.id, user, 'Other',
+        'Stock check: ' + ('all products in stock' if summary == 'in_stock' else 'some products are not in stock'),
+        op.next_action, op.next_action_date,
+    )
+    refresh_operation_rollups(db, op)
+    db.commit()
+    db.refresh(op)
+    return build_stock_check(db, op, lead)
 
 
 # ---------------------------------------------------------------------------
@@ -1376,6 +1688,23 @@ def mount_operation_routes(api_router: APIRouter):
         if not op:
             return {'exists': False}
         return {'exists': True, 'operation': serialize_operation(db, op, include_children=False)}
+
+    def _lead_for(op: OperationModel, db: Session):
+        if not op.lead_id:
+            return None
+        return db.query(LeadModel).filter(LeadModel.id == op.lead_id).first()
+
+    @api_router.get('/operations/{operation_id}/stock-check')
+    def get_stock_check(operation_id: str, current_user: UserModel = meta, db: Session = Depends(get_db)):
+        op = _get_op(db, operation_id)
+        return build_stock_check(db, op, _lead_for(op, db))
+
+    @api_router.post('/operations/{operation_id}/stock-check')
+    def post_stock_check(operation_id: str, body: StockCheckIn, current_user: UserModel = meta, db: Session = Depends(get_db)):
+        op = _get_op(db, operation_id)
+        if (op.status or 'Active') != 'Active':
+            raise HTTPException(status_code=400, detail='A closed operation cannot be checked')
+        return save_stock_check(db, op, body, current_user, _lead_for(op, db))
 
     @api_router.get('/operations/{operation_id}')
     def get_operation(operation_id: str, current_user: UserModel = meta, db: Session = Depends(get_db)):

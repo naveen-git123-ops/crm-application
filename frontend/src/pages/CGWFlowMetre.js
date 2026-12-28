@@ -1408,6 +1408,8 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
   const [expiryActionTaken, setExpiryActionTaken] = useState('yes');
   const [expiryActionComments, setExpiryActionComments] = useState('');
   const [expiryActionSaving, setExpiryActionSaving] = useState(false);
+  const [expiryEmailSending, setExpiryEmailSending] = useState('');
+  const [expiryEmailConfirm, setExpiryEmailConfirm] = useState('');
   const [customers, setCustomers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(mode !== 'create');
@@ -3582,6 +3584,29 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
     }
   };
 
+  const sendExpiryEmailNow = async (kind) => {
+    setExpiryEmailConfirm('');
+    setExpiryEmailSending(kind);
+    try {
+      const res = await axios.post(
+        `${API}/cgw-expiry-actions/send-email`,
+        { kind },
+        { headers: authHeaders() },
+      );
+      const d = res.data || {};
+      if (d.email_sent) {
+        toast.success(d.message || 'CGWA email sent');
+      } else {
+        toast.error(d.message || 'CGWA email was not sent');
+      }
+      fetchExpiryActions();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Could not send the CGWA email'));
+    } finally {
+      setExpiryEmailSending('');
+    }
+  };
+
   const runDigestNow = async () => {
     try {
       const res = await axios.post(`${API}/settings/cgw-renewal-digest/run-now`, {}, { headers: authHeaders() });
@@ -4992,14 +5017,41 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
       )}
 
       {isViewScreen && !loading ? (
-        <Card className="mb-3 px-4 py-3">
-          <p className="text-sm font-semibold text-foreground">Today&apos;s expiry actions</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {Object.keys(expiryActions).length} on the morning list ·{' '}
-            {Object.values(expiryActions).filter((row) => row.action_taken === 'yes').length} action taken ·{' '}
-            {Object.values(expiryActions).filter((row) => row.action_taken !== 'yes').length} still pending.
-            Record Yes or No with comments on each CGWA. A 5:30 PM mail reports what is still open.
-          </p>
+        <Card className="mb-3 flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">Today&apos;s expiry actions</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {Object.keys(expiryActions).length} on the morning list ·{' '}
+              {Object.values(expiryActions).filter((row) => row.action_taken === 'yes').length} action taken ·{' '}
+              {Object.values(expiryActions).filter((row) => row.action_taken !== 'yes').length} still pending.
+              Record Yes or No with comments on each CGWA. A 5:30 PM mail reports what is still open.
+            </p>
+          </div>
+          {isAdminUser(user) ? (
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <Button
+                type="button"
+                className="h-9"
+                disabled={!!expiryEmailSending}
+                onClick={() => setExpiryEmailConfirm('morning')}
+                data-testid="send-cgwa-expiry-email"
+              >
+                <Mail className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {expiryEmailSending === 'morning' ? 'Sending…' : 'Send expiry email'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9"
+                disabled={!!expiryEmailSending}
+                onClick={() => setExpiryEmailConfirm('followup')}
+                data-testid="send-cgwa-followup-email"
+              >
+                <Mail className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {expiryEmailSending === 'followup' ? 'Sending…' : 'Send follow-up email'}
+              </Button>
+            </div>
+          ) : null}
         </Card>
       ) : null}
 
@@ -6405,6 +6457,25 @@ const CGWFlowMetre = ({ mode = 'view' }) => {
             <Button type="button" variant="outline" onClick={closeMediaDialog}>
               Close
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!expiryEmailConfirm} onOpenChange={(open) => { if (!open) setExpiryEmailConfirm(''); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {expiryEmailConfirm === 'followup' ? 'Send CGWA follow-up email?' : 'Send CGWA expiry email?'}
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {expiryEmailConfirm === 'followup'
+              ? 'This sends today’s action taken and still pending summary to operations now.'
+              : 'This sends the expired and next 30 days CGWA list to operations now.'}
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setExpiryEmailConfirm('')}>Cancel</Button>
+            <Button type="button" onClick={() => sendExpiryEmailNow(expiryEmailConfirm)}>Send now</Button>
           </div>
         </DialogContent>
       </Dialog>

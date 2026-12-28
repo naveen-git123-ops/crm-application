@@ -47,7 +47,95 @@ export function formatMoney(value) {
   return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 }
 
-export function openOperationTab(operationId) {
+/** Where each stage's work is recorded. Falls back to Overview when that tab is hidden for the type. */
+const STAGE_TABS = {
+  'PO Received': 'overview',
+  Confirmation: 'overview',
+  'Service Order': 'overview',
+  Planning: 'tasks',
+  'Engineer Assignment': 'tasks',
+  'Stock Check': 'material',
+  Packing: 'material',
+  'Material Ready': 'material',
+  'Vendor PO': 'vendor',
+  'Vendor Confirmation': 'vendor',
+  Procurement: 'procurement',
+  Dispatch: 'dispatch',
+  Delivery: 'dispatch',
+  'Site Delivery': 'dispatch',
+  Technical: 'site',
+  'Site Visit': 'site',
+  Diagnosis: 'site',
+  'Repair/Service': 'site',
+  Fabrication: 'procurement',
+  Inspection: 'material',
+  Installation: 'installation',
+  Testing: 'installation',
+  Commissioning: 'installation',
+  Handover: 'installation',
+  'Customer Acceptance': 'site',
+  'Service Report': 'documents',
+  'Data Collection': 'documents',
+  'Technical Work': 'tasks',
+  'Report/Deliverable': 'documents',
+  'Customer Approval': 'documents',
+  Invoice: 'invoice',
+  Payment: 'invoice',
+};
+
+export function tabForStage(stage, visibleTabs) {
+  const tabs = visibleTabs || [];
+  const wanted = STAGE_TABS[stage] || 'overview';
+  if (tabs.includes(wanted)) return wanted;
+  if (wanted === 'procurement' && tabs.includes('material')) return 'material';
+  if (wanted === 'vendor' && tabs.includes('procurement')) return 'procurement';
+  return tabs.includes('overview') ? 'overview' : (tabs[0] || 'overview');
+}
+
+/** Stages as ProgressSteps expects them. Earlier stages are done; a closed job has every stage done. */
+export function operationSteps(operation) {
+  const stages = Array.isArray(operation?.stages) ? operation.stages : [];
+  const closed = operation?.status && operation.status !== 'Active';
+  const index = stages.indexOf(operation?.current_stage);
+  return stages.map((stage, i) => ({
+    id: stage,
+    label: stage,
+    done: Boolean(closed) || (index >= 0 && i < index),
+  }));
+}
+
+export function stageProgress(operation) {
+  const steps = operationSteps(operation);
+  if (!steps.length) return null;
+  const done = steps.filter((step) => step.done).length;
+  const current = steps.find((step) => !step.done);
+  return {
+    step: Math.min(done + 1, steps.length),
+    steps: steps.length,
+    done,
+    stage: current ? current.label : (operation.status || 'Closed'),
+  };
+}
+
+export function todayIso() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+export function isDueToday(row, today = todayIso()) {
+  return row?.next_action_date === today || row?.target_date === today;
+}
+
+export function isPaymentPending(row) {
+  const outstanding = Number(row?.cost_summary?.outstanding ?? row?.outstanding_amount ?? 0);
+  return ['Invoice Raised', 'Partial', 'Pending'].includes(row?.payment_status || '') && outstanding > 0;
+}
+
+/** Open the operation in this window, the same way a service number opens its request. */
+export function openOperationTab(operationId, navigate) {
   if (!operationId) return;
-  window.open(`/operations/${operationId}`, '_blank', 'noopener,noreferrer');
+  if (typeof navigate === 'function') navigate(`/operations/${operationId}`);
+  else window.location.assign(`/operations/${operationId}`);
 }

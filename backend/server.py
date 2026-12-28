@@ -15109,7 +15109,11 @@ def run_cgwa_expiry_digest_job() -> Dict[str, Any]:
     try:
         today = attendance_local_now().date()
         expired, upcoming = _collect_cgwa_expiry_rows(db, today)
-        _save_cgwa_expiry_snapshot(db, today, expired, upcoming)
+        try:
+            _save_cgwa_expiry_snapshot(db, today, expired, upcoming)
+        except Exception as snap_err:
+            db.rollback()
+            logging.exception('CGWA expiry snapshot could not be saved: %s', snap_err)
         out['expired_count'] = len(expired)
         out['upcoming_count'] = len(upcoming)
         smtp_ok, missing = smtp_env_status()
@@ -15364,6 +15368,23 @@ def save_cgw_expiry_action(
     db.commit()
     db.refresh(row)
     return _cgw_expiry_action_dict(row)
+
+
+class CgwExpiryEmailIn(BaseModel):
+    kind: Literal['morning', 'followup'] = 'morning'
+
+
+@api_router.post('/cgw-expiry-actions/send-email')
+def send_cgw_expiry_email_now(
+    body: CgwExpiryEmailIn,
+    current_user: UserModel = Depends(get_current_user),
+):
+    """Manually send the CGWA expiry email or the follow-up email."""
+    if not is_admin_user(current_user):
+        raise HTTPException(status_code=403, detail='Only Admin can send the CGWA email')
+    if body.kind == 'followup':
+        return run_cgwa_expiry_followup_job()
+    return run_cgwa_expiry_digest_job()
 
 
 TELEGRAM_TEXT_LIMIT = 3900
@@ -16975,6 +16996,8 @@ mount_site_visit_routes(api_router)
 outstanding.mount_outstanding_routes(api_router)
 try:
     Base.metadata.create_all(bind=engine)
+    from operations import ensure_operation_schema
+    ensure_operation_schema(engine)
     ensure_inventory_schema(engine)
     backfill_opening_balances(SessionLocal)
 except Exception as e:
@@ -17049,12 +17072,16 @@ def _start_cgw_renewal_digest_scheduler():
         CronTrigger(hour=9, minute=30, timezone=sched_tz),
         id='cgwa_expiry_digest_daily',
         replace_existing=True,
+        misfire_grace_time=3600,
+        coalesce=True,
     )
     _cgw_digest_scheduler.add_job(
         run_cgwa_expiry_followup_job,
         CronTrigger(hour=17, minute=30, timezone=sched_tz),
         id='cgwa_expiry_followup_daily',
         replace_existing=True,
+        misfire_grace_time=3600,
+        coalesce=True,
     )
     _cgw_digest_scheduler.add_job(
         run_site_visit_telegram_reminders_job,
